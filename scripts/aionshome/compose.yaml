@@ -1,0 +1,35 @@
+services:
+  native:
+    build:
+      context: ../..
+      dockerfile: scripts/aionshome/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      AIONS_EMOI_ORIGIN: ${AIONS_EMOI_ORIGIN:?}
+      AIONS_PUBLIC_ORIGIN: ${AIONS_PUBLIC_ORIGIN:?}
+      AIONS_BRIDGE_KEY: /run/emoi-aions.key
+    volumes:
+      - ${AIONS_KEY_FILE:?}:/run/emoi-aions.key:ro
+      - native_data:/opt/aionshome/aion-chat/data
+      - native_uploads:/opt/aionshome/Connor-Codex/uploads
+      - native_wallpaper:/opt/aionshome/public/wallpaper
+      - native_home:/home/aion
+    networks:
+      edge:
+        aliases: [emoi-aions-native]
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8080/__emoi/health',timeout=3).status==200"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 1m
+networks:
+  edge:
+    external: true
+    name: xlc-gateway_default
+volumes:
+  native_data:
+  native_uploads:
+  native_wallpaper:
+  native_home:

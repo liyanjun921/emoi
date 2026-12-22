@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta name="referrer" content="no-referrer">
+ <meta name="robots" content="noindex,nofollow">
+ <title>Émoi 会客室</title>
+ <link rel="stylesheet" href="guestbook.css?v=45">
+ <script src="guestbook.js?v=45" defer></script>
+</head>
+<body>
+ <main>
+  <header><small>Émoi</small><h1>会客室</h1><p id="visitor"></p></header>
+  <form id="arrival">
+   <p>会客室会保存留言，主人可查看并回复。继续前，请确认你愿意留下这些记录。</p>
+   <label>邀请码<input id="invite-code" autocomplete="off" spellcheck="false" maxlength="46" required></label>
+   <label class="consent"><input type="checkbox" required> 我同意留下会客室留言</label>
+   <button>进入会客室</button>
+  </form>
+  <section id="room" hidden>
+   <div class="tools">
+    <button id="older" type="button" hidden>更早的留言</button>
+    <button id="refresh" type="button">刷新</button>
+    <button id="exit" type="button">退出</button>
+   </div>
+   <div id="letters" aria-label="留言记录"></div>
+   <form id="letter">
+    <label>留言<textarea id="text" maxlength="500" rows="4" required></textarea></label>
+    <div class="tools"><button>送出留言</button>
+    <button id="talk" type="submit" hidden>和接待 AI 对话</button></div>
+   </form>
+  </section>
+  <p id="status" role="status"></p>
+ </main>
+</body>
+</html>

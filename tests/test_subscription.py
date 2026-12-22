@@ -213,7 +213,7 @@ class SubscriptionTests(unittest.TestCase):
         ), patch.object(loop, "plan_chat", return_value={"text": "你好"}) as subscription, patch.object(
             loop, "complete_chat"
         ) as api:
-            response = client.post("/loop/contact-reply", json=payload)
+            response = client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json=payload)
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json(), {"text": "你好"})
             route, messages, tools = subscription.await_args.args
@@ -223,7 +223,7 @@ class SubscriptionTests(unittest.TestCase):
             self.assertIsNone(tools)
 
             subscription.side_effect = auth.PlanError(401, "请重新授权")
-            response = client.post("/loop/contact-reply", json=payload)
+            response = client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json=payload)
             self.assertEqual(response.status_code, 401, response.text)
             api.assert_not_called()
 

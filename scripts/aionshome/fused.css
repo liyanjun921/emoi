@@ -1,0 +1,38 @@
+body .phone-screen {
+  background-image: linear-gradient(155deg,rgba(219,243,246,.15),rgba(34,73,83,.24)),url('/static/emoi-lilies.webp');
+}
+body[data-theme="dark"] .phone-screen {
+  background-image: linear-gradient(145deg,rgba(14,40,54,.69),rgba(8,25,34,.81)),url('/static/emoi-lilies.webp');
+}
+.phone-screen .dock::before, .emoi-shared {
+  border: 1px solid rgba(255,255,255,.56);
+  background: rgba(236,248,248,.61);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.38),0 5px 18px rgba(31,64,72,.11);
+}
+.emoi-shared {
+  margin: 8px 2px 12px;
+  padding: .8rem 1rem;
+  border-radius: 18px;
+  color: #183e47;
+  flex: 0 1 auto;
+  max-height: 55dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+body[data-theme="dark"] .emoi-shared, body[data-theme="dark"] .dock::before {
+  background: rgba(25,49,61,.82);
+  color: #eaf9fa;
+}
+.emoi-shared summary {cursor:pointer; font-weight:600;}
+.emoi-shared form {display:grid;gap:.5rem;margin-block:.7rem;}
+.emoi-shared :is(button,input,textarea) {
+  box-sizing:border-box; font:inherit; color:inherit; background:rgba(128,164,174,.14);
+  border:1px solid rgba(104,143,154,.5); border-radius:12px; padding:.6rem .8rem;
+}
+.emoi-shared textarea {min-height:5rem; resize:vertical;}
+.emoi-shared button {cursor:pointer; min-height:44px;}
+.emoi-shared article {padding:.8rem 0;border-top:1px solid rgba(117,153,163,.32);}
+.emoi-shared article p {white-space:pre-wrap;line-height:1.7;margin:.6rem 0;}
+.emoi-shared [role=status]:empty {display:none;}

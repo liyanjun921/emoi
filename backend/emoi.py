@@ -461,6 +461,26 @@ def register(app, relay):
                     if not book or book["scope"] != item["scope"]:
                         raise HTTPException(422, "批注缺少对应范围的书籍")
                     item["data"]["book_id"] = book_id
+                if item["kind"] == "book":
+                    for field in ("source_story_id", "source_chapter_id", "reading_track", "reading_playlist"):
+                        value = item["data"].get(field)
+                        if isinstance(value, str) and value in workspace_ids:
+                            item["data"][field] = workspace_ids[value]
+                    chapters = item["data"].get("source_chapter_versions")
+                    if isinstance(chapters, dict):
+                        item["data"]["source_chapter_versions"] = {workspace_ids.get(key, key): value for key, value in chapters.items()}
+                if item["kind"] == "story_chapter":
+                    story = item["data"]["story_id"]
+                    item["data"]["story_id"] = workspace_ids.get(story, story)
+                if item["kind"] == "journal" and item["data"].get("emoi_story"):
+                    source = item["data"].get("activity_source")
+                    if (isinstance(source, dict) and source.get("kind") in ("theater", "cinema")
+                            and isinstance(source.get("id"), str) and source["id"] in workspace_ids):
+                        source["id"] = workspace_ids[source["id"]]
+                if item["kind"] == "playlist":
+                    item["data"]["track_ids"] = [workspace_ids.get(ident, ident) for ident in item["data"]["track_ids"]]
+                if item["kind"] == "gift" and item["data"].get("wish_id") in workspace_ids:
+                    item["data"]["wish_id"] = workspace_ids[item["data"]["wish_id"]]
                 c.execute("INSERT INTO emoi_workspace VALUES(?,?,?,?,?,?,?,?,?,?,0)", (workspace_ids[old_id], item["kind"], item["scope"], item["title"], item["content"], json.dumps(item["data"], ensure_ascii=False), "imported", ts, ts, 1))
             c.execute("INSERT INTO emoi_imports VALUES(?,?)", (digest, now()))
         return {"ok": True, "messages": len(normalized), "memories": len(validated_mem), "workspace": len(validated_workspace)}

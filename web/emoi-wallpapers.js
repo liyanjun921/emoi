@@ -49,7 +49,7 @@
     const choice = settings[key];
     if (choice === 'custom') return choice;
     if (!choice && safeRead('emoi-v05-preferences', {}).theme === 'custom') return 'global-custom';
-    return PRESETS.some(p=>p.id===choice) ? choice : pageDefaults[key] || 'white-lilies';
+    return PRESETS.some(p=>p.id===choice) ? choice : (document.body.dataset.uiMode==='art'&&key==='page:moments'?'white-lilies':pageDefaults[key]||'white-lilies');
   }
   function saveSettings() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); return true; }

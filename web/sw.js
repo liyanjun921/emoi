@@ -2,13 +2,25 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Émoi";
-const CACHE = "emoi-v25-model-connections";
+const CACHE = "emoi-v96.1-integration";
 const scopedPrefix = "emoi-v";
 const PRECACHE = [
-  "./index.html", "./legacy-storage.js", "./styles.css", "./polish.css", "./emoi-archive-glass.css", "./emoi-phone.css", "./emoi-liquid.css", "./emoi-imessage.css", "./emoi-crystal.css", "./emoi-responsive.css", "./emoi-clear-home.css", "./emoi-beauty.css", "./assets/emoi-white-lilies.webp", "./assets/cherry-dusk.webp", "./assets/rain-glass.webp", "./assets/green-canopy.webp", "./emoi-wallpapers.js", "./emoi-phone.js", "./emoi-avatars.js", "./emoi-imessage.js", "./emoi-optics.js", "./assets/emoi-wallpaper-1.webp", "./assets/emoi-wallpaper-2.webp", "./assets/emoi-wallpaper-3.webp", "./assets/emoi-phone-aura.svg", "./assets/emoi-archive-botanical.svg", "./assets/emoi-archive-nocturne.svg", "./connection.css", "./app.js", "./reading.js", "./reading.css", "./checklist.js", "./checklist.css", "./cinema.js", "./cinema.css", "./relay-client.js", "./model-connections.js", "./rich-text.js", "./memory.js", "./native-memory.js", "./ombre-memory.js", "./continuity.js", "./wren-room.js", "./wren-room.css", "./xinchao-room.js", "./xinchao-room.css", "./living-context.js", "./living-context.css",
+  "./index.html", "./legacy-storage.js", "./styles.css", "./polish.css", "./emoi-archive-glass.css", "./emoi-phone.css", "./emoi-liquid.css", "./emoi-imessage.css", "./emoi-crystal.css", "./emoi-responsive.css", "./emoi-clear-home.css", "./emoi-beauty.css", "./assets/emoi-white-lilies.webp", "./assets/cherry-dusk.webp", "./assets/rain-glass.webp", "./assets/green-canopy.webp", "./emoi-wallpapers.js", "./emoi-phone.js", "./emoi-albums.js", "./emoi-avatars.js", "./emoi-chat-tools.js", "./emoi-imessage.js", "./emoi-whisper-device.js", "./emoi-optics.js", "./assets/emoi-wallpaper-1.webp", "./assets/emoi-wallpaper-2.webp", "./assets/emoi-wallpaper-3.webp", "./assets/emoi-phone-aura.svg", "./assets/emoi-archive-botanical.svg", "./assets/emoi-archive-nocturne.svg", "./connection.css", "./app.js", "./reading.js", "./emoi-reading-together.js", "./reading.css", "./checklist.js", "./checklist.css", "./cinema.js", "./cinema.css", "./relay-client.js", "./emoi-device-backup.js", "./model-connections.js", "./emoi-contact-media.js", "./emoi-worldbooks.js", "./emoi-capabilities.js", "./emoi-qq.js", "./emoi-image-studio.js", "./emoi-guest-visits.js", "./rich-text.js", "./memory.js", "./native-memory.js", "./ombre-memory.js", "./continuity.js", "./wren-room.js", "./wren-room.css", "./xinchao-room.js", "./xinchao-room.css", "./living-context.js", "./living-context.css",
+  "./emoi-aionshome.js", "./emoi-aion-art.css", "./emoi-art.css", "./emoi-spaces.js", "./emoi-sensors.js", "./emoi-reality.js", "./emoi-group-memory.js", "./emoi-owner-profile.js", "./emoi-art-pages.js", "./emoi-family.js", "./emoi-trip-memories.js", "./emoi-home-activities.js", "./emoi-composition.js", "./emoi-home-features.js", "./emoi-netease.js", "./emoi-home-social.js", "./emoi-health.js", "./emoi-research.js", "./emoi-funds.js",
+  "./emoi-notifications.js", "./guestbook.html", "./guestbook.js", "./guestbook.css",
   "./assets/water-light.webp", "./assets/lily-water.webp",
   "./assets/water-light-thumb.webp", "./assets/lily-water-thumb.webp",
-].map(path => /\.(js|css)$/.test(path) ? path + "?v=25" : path);
+].map(path => {
+  if (["./emoi-worldbooks.js", "./emoi-phone.js", "./emoi-art-pages.js", "./emoi-notifications.js"].includes(path)) return path + "?v=96.1";
+  if (["./emoi-contact-media.js", "./emoi-image-studio.js", "./emoi-phone.js", "./emoi-spaces.js",
+       "./emoi-worldbooks.js", "./emoi-home-social.js", "./emoi-home-features.js", "./emoi-health.js", "./emoi-research.js", "./emoi-funds.js"].includes(path)) return path + "?v=96";
+  if (["./emoi-phone.js", "./emoi-art-pages.js", "./emoi-capabilities.js", "./emoi-worldbooks.js", "./emoi-qq.js", "./emoi-spaces.js", "./emoi-imessage.js", "./emoi-home-activities.js", "./emoi-family.js"].includes(path)) return path + "?v=95";
+  if (["./emoi-imessage.css", "./emoi-imessage.js", "./emoi-phone.js", "./emoi-image-studio.js", "./emoi-guest-visits.js", "./emoi-worldbooks.js", "./emoi-contact-media.js", "./emoi-spaces.js"].includes(path)) return path + "?v=94";
+  if (["./emoi-imessage.css", "./emoi-imessage.js", "./emoi-whisper-device.js", "./emoi-phone.js", "./emoi-chat-tools.js", "./relay-client.js"].includes(path)) return path + "?v=93";
+  if (path === "./app.js" || path === "./emoi-aionshome.js") return path + "?v=91";
+  if (path === "./guestbook.js" || path === "./guestbook.css") return path + "?v=45";
+  return /\.(js|css)$/.test(path) ? path + "?v=89" : path;
+});
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -28,13 +40,22 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.pathname.startsWith("/relay/") || url.pathname.startsWith("/ombre/") || e.request.headers.has("Authorization") || url.searchParams.has("token")) return;
   if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request, {cache:"reload"}).then(response => {
-      if (!response.ok) throw new Error("Navigation unavailable");
-      return response;
-    }).catch(async () => {
-      const cache = await caches.open(CACHE);
-      return await cache.match("./index.html") || Response.error();
-    }));
+    e.respondWith((async () => {
+      const page = url.pathname.endsWith("/guestbook.html") ? "./guestbook.html" : "./index.html";
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6500);
+      try {
+        const response = await fetch(e.request, {cache:"reload", signal:controller.signal});
+        if (response.ok) return response;
+        const cache = await caches.open(CACHE);
+        return await cache.match(page) || response;
+      } catch (_) {
+        const cache = await caches.open(CACHE);
+        return await cache.match(page) || Response.error();
+      } finally {
+        clearTimeout(timer);
+      }
+    })());
     return;
   }
   if (e.request.method === "GET" && url.origin === location.origin) {

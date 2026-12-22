@@ -471,6 +471,8 @@ def loop_json(path: str, method: str = "GET", body=None):
     headers = {"Content-Type": "application/json"}
     if body is not None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    if path in ("/loop/netease/action", "/loop/netease/capabilities"):
+        headers["Authorization"] = "Bearer " + SECRET
     req = urllib.request.Request(loop_base_url() + path, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=35) as resp:
@@ -660,6 +662,8 @@ async def lifespan(app: FastAPI):
     init_db()
     emoi_runtime["init"]()
     contacts_runtime["init"]()
+    qq_runtime["init"]()
+    contact_media_runtime["init"]()
     workspace_runtime["init"]()
     checklist_runtime["init"]()
     cinema_runtime["init"]()
@@ -671,18 +675,31 @@ async def lifespan(app: FastAPI):
     living_runtime["init"]()
     native_watch = asyncio.create_task(native_runtime["watch"]())
     continuity_watch = asyncio.create_task(continuity_runtime["watch"]())
+    contacts_watch = asyncio.create_task(contacts_runtime["watch"]())
+    qq_watch = asyncio.create_task(qq_runtime["watch"]())
+    image_watch = asyncio.create_task(contact_media_runtime["watch"]())
+    delivery_watch = asyncio.create_task(contacts_runtime["delivery_watch"]())
+    period_watch = asyncio.create_task(contacts_runtime["period_schedule"]["watch"]())
     wren_watch = asyncio.create_task(wren_runtime["watch"]())
     checklist_watch = asyncio.create_task(checklist_runtime["watch"]())
+    schedule_watch = asyncio.create_task(workspace_runtime["schedule"]["watch"]())
     cinema_watch = asyncio.create_task(cinema_runtime["watch"]())
     xinchao_watch=asyncio.create_task(xinchao_runtime['watch']())
     yield
     native_watch.cancel()
     continuity_watch.cancel()
+    contacts_watch.cancel()
+    qq_watch.cancel()
+    image_watch.cancel()
+    delivery_watch.cancel()
+    period_watch.cancel()
     wren_watch.cancel()
     checklist_watch.cancel()
+    schedule_watch.cancel()
     cinema_watch.cancel()
     xinchao_watch.cancel()
-    await asyncio.gather(native_watch, continuity_watch, wren_watch, checklist_watch, cinema_watch, xinchao_watch, return_exceptions=True)
+    await asyncio.gather(native_watch, continuity_watch, contacts_watch, qq_watch, image_watch, delivery_watch, period_watch, wren_watch,
+                         checklist_watch, schedule_watch, cinema_watch, xinchao_watch, return_exceptions=True)
     await wren_runtime["shutdown"]()
     await continuity_runtime["shutdown"]()
     await native_runtime["shutdown"]()
@@ -798,6 +815,16 @@ async def app_send(request: Request):
     # the AI starts processing — push a typing state to the PWA
     await broadcast(app_subs, {"type": "typing", "active": True})
     return {"id": msg["id"]}
+
+
+@app.post("/emoi/reading/parse-epub")
+async def parse_epub(request: Request):
+    check_auth(request)
+    data = await emoi_epub.read_upload(request)
+    try:
+        return await asyncio.to_thread(emoi_epub.extract_epub, data)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
 
 
 @app.post("/app/upload")
@@ -1072,19 +1099,19 @@ async def set_brain(request: Request):
 @app.get("/app/loop_config")
 async def get_loop_config(request: Request):
     check_auth(request)
-    return loop_json("/loop/config")
+    return await asyncio.to_thread(loop_json, "/loop/config")
 
 
 @app.post("/app/loop_config")
 async def set_loop_config(request: Request):
     check_auth(request)
-    return loop_json("/loop/config", method="POST", body=await request.json())
+    return await asyncio.to_thread(loop_json, "/loop/config", method="POST", body=await request.json())
 
 
 @app.get("/app/sessions")
 async def app_sessions(request: Request):
     check_auth(request)
-    return loop_json("/loop/sessions")
+    return await asyncio.to_thread(loop_json, "/loop/sessions")
 
 
 @app.post("/app/sessions")
@@ -1098,13 +1125,13 @@ async def app_sessions_create(request: Request):
                 body["since_id"] = int(row["id"] or 0)
         except Exception:
             body["since_id"] = 0
-    return loop_json("/loop/sessions", method="POST", body=body)
+    return await asyncio.to_thread(loop_json, "/loop/sessions", method="POST", body=body)
 
 
 @app.patch("/app/sessions/{session_id}")
 async def app_sessions_patch(session_id: str, request: Request):
     check_auth(request)
-    return loop_json(f"/loop/sessions/{urllib.parse.quote(session_id)}", method="PATCH", body=await request.json())
+    return await asyncio.to_thread(loop_json, f"/loop/sessions/{urllib.parse.quote(session_id)}", method="PATCH", body=await request.json())
 
 # Generic pass-through so the PWA can reach every /loop/* endpoint of the API body
 # (persona, mcp, tools, test, ...) with the one shared secret. Only http://127.0.0.1
@@ -1113,7 +1140,7 @@ async def app_sessions_patch(session_id: str, request: Request):
 @app.get("/app/loop/{path:path}")
 async def loop_proxy_get(request: Request, path: str):
     check_auth(request)
-    return loop_json("/loop/" + path)
+    return await asyncio.to_thread(loop_json, "/loop/" + path)
 
 
 @app.post("/app/loop/model-connections/models")
@@ -1123,12 +1150,19 @@ async def loop_model_catalog(request: Request):
     return await asyncio.to_thread(loop_json, "/loop/model-connections/models", method="POST", body=body)
 
 
+@app.post("/app/loop/contact-ob/space")
+async def loop_bind_ob_space(request: Request):
+    check_auth(request)
+    body = await request.json()
+    return await asyncio.to_thread(loop_json, "/loop/contact-ob/space", method="POST", body=body)
+
+
 @app.post("/app/loop/{path:path}")
 async def loop_proxy_post(request: Request, path: str):
     check_auth(request)
     raw = await request.body()
     body = json.loads(raw) if raw else {}
-    return loop_json("/loop/" + path, method="POST", body=body)
+    return await asyncio.to_thread(loop_json, "/loop/" + path, method="POST", body=body)
 
 
 @app.patch("/app/loop/{path:path}")
@@ -1136,13 +1170,13 @@ async def loop_proxy_patch(request: Request, path: str):
     check_auth(request)
     raw = await request.body()
     body = json.loads(raw) if raw else {}
-    return loop_json("/loop/" + path, method="PATCH", body=body)
+    return await asyncio.to_thread(loop_json, "/loop/" + path, method="PATCH", body=body)
 
 
 @app.delete("/app/loop/{path:path}")
 async def loop_proxy_delete(request: Request, path: str):
     check_auth(request)
-    return loop_json("/loop/" + path, method="DELETE")
+    return await asyncio.to_thread(loop_json, "/loop/" + path, method="DELETE")
 
 
 try:
@@ -1155,12 +1189,28 @@ try:
     from .emoi_contacts import register as register_contacts
 except ImportError:
     from emoi_contacts import register as register_contacts
+CONTACT_STREAMS = os.environ.get("EMOI_CONTACT_STREAMS", "1") == "1"
 contacts_runtime = register_contacts(app, globals())
+try:
+    from .emoi_qq import register as register_qq
+except ImportError:
+    from emoi_qq import register as register_qq
+qq_runtime = register_qq(app, globals())
+try:
+    from .emoi_contact_media import register as register_contact_media
+except ImportError:
+    from emoi_contact_media import register as register_contact_media
+contact_media_runtime = register_contact_media(app, globals())
 try:
     from .emoi_memory import register as register_memory
 except ImportError:
     from emoi_memory import register as register_memory
 register_memory(app, globals())
+try:
+    from . import emoi_epub
+except ImportError:
+    import emoi_epub
+
 try:
     from .workspace import register as register_workspace
 except ImportError:

@@ -49,6 +49,11 @@ body[data-ui-mode=phone] .ep-im-screen::before{
  box-shadow:inset 0 1px 0 #fff,0 4px 13px #3c60881c}
 .ep-im-delivery{font-size:9px;line-height:1.4;color:#72859a;margin-right:3px}
 .ep-im-notice{font-size:9px;text-align:center;line-height:1.2;color:#798ca1;flex:none;padding:6px 10px 4px}
+.ep-im-reply-controls { flex:none;display:flex;justify-content:center;gap:8px;padding:2px 10px 6px; }
+.ep-im-reply-controls[hidden],.ep-im-reply-controls button[hidden] { display:none; }
+.ep-im-reply-controls button { min-height:32px;padding:4px 11px;border-radius:999px;font-size:.78rem; }
+.ep-call-interrupt:not([hidden]) { display:block;margin:0 auto 8px; }
+.ep-call-interrupt-mini[hidden] { display:none; }
 .ep-im-footer{display:flex;align-items:flex-end;gap:8px;flex:none;padding:5px 12px 12px;
  background:linear-gradient(180deg,rgba(234,244,252,.02),rgba(227,239,250,.36) 30%,rgba(224,239,250,.51));
 }
@@ -267,3 +272,128 @@ body[data-ui-mode=phone] #emoiPhoneView .ep-im-header {
     padding-top: max(7px, env(safe-area-inset-top));
   }
 }
+.ep-im-message-menu {
+  align-self: flex-end;
+  min-inline-size: 2rem;
+  border: 0;
+  border-radius: .55rem;
+  padding: .15rem .4rem;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ep-im-search-target .ep-im-bubble {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.ep-im-search-result {
+  width: 100%;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ep-im-search-result > * { display: block; }
+.ep-im-search-result span { margin: .25rem 0; }
+
+.ep-im-media-collection {
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+ width:min(280px,58vw);max-width:100%;white-space:normal;
+}
+.ep-im-media-collection>.ep-space-action { grid-column:1/-1; }
+.ep-im-media-cell { min-width:0; }
+.ep-im-media-cell :is(img,video) { display:block;width:100%;max-width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px; }
+.ep-im-media-cell:has(.ep-voice-player) { grid-column:1/-1; }
+.ep-im-gallery { width:min(94vw,640px);max-height:90dvh;overflow:auto; }
+.ep-im-gallery :is(img,video) { display:block;width:100%;max-height:min(52dvh,540px);object-fit:contain;border-radius:14px; }
+.ep-im-gallery .ep-native-actions { display:flex;flex-wrap:wrap;gap:8px; }
+.ep-im-gallery .ep-native-actions select { max-width:100%; }
+.ep-im-media-draft { display:flex;gap:8px;overflow-x:auto;overscroll-behavior-inline:contain;min-width:0; }
+.ep-im-draft-tile { position:relative;flex:0 0 66px;height:60px; }
+.ep-im-draft-tile :is(img,video) { width:100%;height:100%;object-fit:cover;border-radius:9px; }
+.ep-im-draft-remove {
+ position:absolute;inset:1px 1px auto auto;display:grid;place-items:center;width:30px;height:30px;
+ background:#16283cde;color:#fff;border-radius:50%;
+}
+.ep-im-draft-remove svg { width:15px;height:15px; }
+
+
+/* Composer feedback and quoted messages use the same glass surfaces as the conversation. */
+.ep-im-upload:not([hidden]), .ep-im-quote-draft:not([hidden]) {
+ display:flex; align-items:center; gap:.55rem; flex-wrap:wrap;
+ margin:0 var(--ep-im-gutter,14px) .4rem; padding:.4rem .7rem;
+}
+.ep-im-upload progress { flex:1 1 6rem; min-width:0; accent-color:#8ec9e2; }
+.ep-im-quote {
+ box-sizing:border-box; max-width:100%; border:0; border-inline-start:2px solid currentColor;
+ background:rgba(140,176,198,.21); color:inherit; border-radius:.45rem; text-align:start;
+}
+button.ep-im-quote, .ep-im-quote-draft span {
+ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;
+}
+button.ep-im-quote { display:block; padding:.25rem .6rem; margin-bottom:.3rem; }
+.ep-im-quote-draft span { flex:1; }
+.ep-im-read-aloud {
+ border:0; border-radius:50%; background:rgba(140,176,198,.21); color:inherit;
+ width:2rem; height:2rem; padding:.37rem; align-self:flex-start;
+}
+.ep-im-draft-actions { display:flex; flex-wrap:wrap; gap:.45rem; }
+
+.ep-im-image-preview { display:block; padding:0; border:0; background:transparent; max-width:100%; }
+
+
+.ep-im-streaming:not([hidden]) { display:flex; padding-inline:12px; }
+.ep-im-streaming[hidden] { display:none; }
+.ep-im-streaming .ep-im-bubble { white-space:pre-wrap; overflow-wrap:anywhere; opacity:.85; }
+.ep-im-speech-pref { display:flex; gap:.65rem; flex-wrap:wrap; align-items:center; }
+.ep-im-speech-pref input[type=range] { max-width:min(12rem,52%); }
+.ep-whisper-device ol { max-height:12rem; overflow:auto; }
+.ep-im-mic { touch-action:none; -webkit-touch-callout:none; user-select:none; }
+.ep-im-row[data-group-speaker="0"] .ep-im-bubble { border-inline-start:2px solid #6aa8c4; }
+.ep-im-row[data-group-speaker="1"] .ep-im-bubble { border-inline-start:2px solid #a183a9; }
+
+
+.ep-worldbook-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+.ep-worldbook-editor pre {
+  font: inherit;
+  font-size: .85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 45dvh;
+  overflow: auto;
+}
+@media (max-width: 600px) {
+  .ep-worldbook-compare { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ep-image-studio-grid {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr);
+ align-content: start;
+ gap: 1rem;
+}
+.ep-image-studio-grid > * { min-width: 0; }
+.ep-image-gallery-items { display: grid; gap: .75rem; }
+.ep-image-job { padding: .85rem; border: 1px solid var(--ep-line, #aeb7c955); border-radius: 1rem; overflow-wrap: anywhere; }
+.ep-image-job img { display: block; width: 100%; max-height: 26rem; object-fit: contain; border-radius: .6rem; }
+.ep-image-job h3 { margin: .65rem 0 .25rem; }
+.ep-image-job > .soft-button { display: inline-block; margin: .3rem; }
+.ep-image-ref { display: flex; align-items: center; justify-content: space-between; overflow-wrap: anywhere; gap: .5rem; }
+@media (min-width: 850px) {
+ .ep-image-studio-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+ .ep-image-gallery-items { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+}
+
+.ep-im-scene-chip {
+ align-self: center;
+ color: inherit;
+ border: 1px solid var(--ep-line, #aeb7c977);
+ border-radius: 999px;
+ background: var(--ep-glass, #aeb7c94c);
+ font: inherit;
+ font-size: .77rem;
+ padding: .35rem .75rem;
+}
+.ep-im-scene-caption { font-size: .68rem; opacity: .75; }

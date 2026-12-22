@@ -7,7 +7,8 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
 
 import httpx
 
@@ -24,6 +25,21 @@ import api_loop as loop
 from emoi_anthropic import request_body
 
 
+class MusicProxyTests(unittest.TestCase):
+    def test_authenticated_music_routes_forward_the_relay_bearer(self):
+        from unittest.mock import MagicMock
+
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"servers":[]}'
+        with TestClient(relay.app) as client, patch("urllib.request.urlopen", return_value=response) as forward:
+            url = "/app/loop/netease/capabilities"
+            self.assertEqual(client.get(url).status_code, 401)
+            forward.assert_not_called()
+            request = client.get(url, headers={"Authorization": "Bearer " + relay.SECRET})
+            self.assertEqual(request.status_code, 200, request.text)
+            self.assertEqual(forward.call_args.args[0].get_header("Authorization"), "Bearer " + relay.SECRET)
+
+
 class BrainRouteTests(unittest.TestCase):
     def test_server_default_and_saved_switch(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -34,6 +50,46 @@ class BrainRouteTests(unittest.TestCase):
                 self.assertEqual(relay.brain_target(), "desktop")
                 target.write_text("loop", encoding="utf-8")
                 self.assertEqual(relay.brain_target(), "loop")
+
+
+class ContactCancellationTests(unittest.TestCase):
+    def test_contact_model_is_cancelled_when_relay_disconnects(self):
+        from fastapi import HTTPException, Request
+
+        body = {"route": "gpt", "name": "同伴", "history": [{"author": "human", "text": "原话"}]}
+        with TestClient(loop.app) as client, patch.object(loop, "contact_model", return_value=None), patch.object(
+                loop, "contact_model_text", new=AsyncMock(return_value="收到。")):
+            response = client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["text"], "收到。")
+
+        async def exercise():
+            started = asyncio.Event()
+            cancelled = asyncio.Event()
+            sent = False
+
+            async def receive():
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": json.dumps(body).encode()}
+                await started.wait()
+                return {"type": "http.disconnect"}
+
+            async def model(*args):
+                started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.set()
+
+            with patch.object(loop, "contact_model", return_value=None), patch.object(loop, "contact_model_text", new=model):
+                with self.assertRaises(HTTPException) as error:
+                    await asyncio.wait_for(loop.loop_contact_reply(Request({"type": "http", "headers": [(b"authorization", ("Bearer " + loop.RELAY_SECRET).encode())]}, receive)), timeout=2)
+                self.assertEqual(error.exception.status_code, 499)
+                self.assertTrue(cancelled.is_set())
+
+        asyncio.run(exercise())
 
 
 class ModelConnectionTests(unittest.TestCase):
@@ -58,6 +114,200 @@ class ModelConnectionTests(unittest.TestCase):
             self.assertEqual(authenticated.json(), {"models": []})
             proxy.assert_called_once_with("/loop/model-connections/models", method="POST", body=self.first)
 
+    def test_ob_dashboard_and_three_private_space_connections(self):
+        dashboard = "https://ob.example.invalid/dashboard"
+        self.assertEqual(self.client.post("/loop/contact-ob/dashboard", json={"url": dashboard}).json(),
+                         {"dashboard_url": dashboard})
+        for invalid in ("javascript:alert(1)", "https://ob.example.invalid/mcp", "https://ob.example.invalid/?token=secret"):
+            self.assertEqual(self.client.post("/loop/contact-ob/dashboard", json={"url": invalid}).status_code, 422)
+        connections = {}
+        async def fake_restart(name, entry):
+            marker = name.removeprefix("ob-space-")
+            server = SimpleNamespace(
+                name=name, status="online", public=lambda: {"name": name},
+                tools=[SimpleNamespace(name="breath_search"), SimpleNamespace(name="chat_append")],
+                call=AsyncMock(return_value=SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=marker)])),
+            )
+            connections[name] = server
+            return server
+
+        with patch.object(loop.mcp_manager, "servers", connections), patch.object(loop.mcp_manager, "restart", side_effect=fake_restart):
+            for number in ("one", "two", "three"):
+                key = "ob-space-" + number
+                response = self.client.post("/loop/contact-ob/space", json={
+                    "space": key, "url": f"https://{number}.ob.example.invalid/mcp", "authorization": "test-token",
+                })
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertNotIn("test-token", response.text)
+                self.assertEqual(response.json()["dashboard_url"], dashboard)
+            rows = self.client.get("/loop/contact-memory-servers").json()["servers"]
+            self.assertEqual([row["name"] for row in rows], list(loop.CONTACT_OB_SPACES))
+            self.assertTrue(all(row["search"] and row["archive"] for row in rows))
+            self.assertEqual(loop.mcp_manager.openai_tools(), [])
+            duplicate = self.client.post("/loop/contact-ob/space", json={
+                "space": "ob-space-three", "url": "https://two.ob.example.invalid/mcp/",
+            })
+            self.assertEqual(duplicate.status_code, 422)
+            for number in ("one", "two", "three"):
+                self.assertEqual(asyncio.run(loop.contact_ob("ob-space-" + number, "breath_search", {"query":"test"})), number)
+            archive = self.client.post("/loop/contact-archive", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json={
+                "server":"ob-space-three", "conversation_id":"fixture", "messages":[{"text":"one"},{"text":"two"}],
+            })
+            self.assertTrue(archive.json()["ok"])
+            self.assertEqual(connections["ob-space-three"].call.await_args.args[0], "chat_append")
+            self.assertEqual(connections["ob-space-one"].call.await_count, 1)
+            self.assertEqual(connections["ob-space-two"].call.await_count, 1)
+
+    def test_ob_append_uses_compatible_import_source(self):
+        tool = SimpleNamespace(name="chat_append", inputSchema={
+            "type": "object",
+            "properties": {"conversation_id": {"type": "string"}, "platform": {"type": "string"},
+                           "messages": {"type": "array", "items": {"type": "object"}}},
+            "required": ["platform", "conversation_id", "messages"],
+        })
+        rows = [{"message_id": "message-1", "role": "assistant", "text": "原话",
+                 "speaker": "沈知予", "created_at": "2026-11-16T00:00:00+00:00"}]
+
+        async def append(name, args):
+            self.assertEqual(name, "chat_append")
+            self.assertEqual(args, {"platform": "import", "conversation_id": "emoi-room", "messages": rows})
+            return SimpleNamespace(isError=False, structuredContent={"result": '{"ok":true,"inserted":1,"duplicates":0}'})
+
+        server = SimpleNamespace(status="online", tools=[tool], call=AsyncMock(side_effect=append))
+        with patch.object(loop.mcp_manager, "servers", {"ob-space-one": server}):
+            response = self.client.post("/loop/contact-archive", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json={
+                "server": "ob-space-one", "conversation_id": "emoi-room", "messages": rows,
+            })
+        self.assertEqual(response.json(), {"ok": True})
+        server.call.assert_awaited_once()
+
+    def test_ob_capture_uses_the_space_advertised_message_schema(self):
+        batch = {"type": "array", "items": {"type": "object",
+                 "properties": {name: {"type": "string"} for name in ("id", "role", "content", "created_at")},
+                 "required": ["id", "role", "content"]}}
+        tool = SimpleNamespace(name="chat_capture", inputSchema={
+            "type": "object", "properties": {"conversation_id": {"type": "string"}, "entries": batch},
+            "required": ["conversation_id", "entries"],
+        })
+        server = SimpleNamespace(status="online", tools=[tool], call=AsyncMock(return_value=SimpleNamespace(
+            isError=False, structuredContent={"accepted": 1})))
+        payload = {"server": "ob-space-three", "conversation_id": "conversation", "messages": [{
+            "message_id": "stable", "text": "你好", "role": "user", "created_at": "2026-11-16T00:00:00Z",
+        }]}
+        with patch.object(loop.mcp_manager, "servers", {"ob-space-three": server}):
+            response = self.client.post("/loop/contact-archive", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json=payload)
+        self.assertEqual(response.json(), {"ok": True})
+        server.call.assert_awaited_once_with("chat_capture", {"conversation_id": "conversation", "entries": [{
+            "id": "stable", "content": "你好", "role": "user", "created_at": "2026-11-16T00:00:00Z",
+        }]})
+
+    def test_bound_contact_uses_breath_and_can_follow_up_with_an_ob_lookup(self):
+        agent = {"name": "test route", "protocol": "openai", "key": "fixture", "model": "fixture",
+                 "url": "https://provider.invalid/v1"}
+        keys = ("breath", "breath_search", "chat_search", "hold")
+        calls = []
+        prompts = []
+
+        async def call(tool, args):
+            calls.append((tool, args))
+            result = {"breath": "只有此空间才有的记忆", "breath_search": "查到了", "hold": "已保存",
+                      "chat_search": '{"messages":[{"text":"已归档原话"}]}'}
+            return SimpleNamespace(isError=False, structuredContent={"result": result[tool]})
+
+        async def answer(_agent, messages, _tools):
+            text = "\n".join(entry["content"] for entry in messages)
+            prompts.append(text)
+            return {"text": "[OB搜索:暗号]" if len(prompts) == 1 else "我查到了。\n是我们约好的那句。"}
+
+        space = SimpleNamespace(status="online", tools=[SimpleNamespace(name=k) for k in keys], call=call)
+        with patch.object(loop, "main_chain", return_value=[agent]), patch.object(loop, "complete_chat", side_effect=answer), \
+             patch.object(loop.mcp_manager, "servers", {"ob-space-one": space}):
+            payload = {"route": "default", "name": "联系人", "profile": {"ob_server": "ob-space-one"},
+                       "turn_ids": ["turn"], "history": [{"id": "turn", "author": "human", "text": "请记住：今天约好了看灯塔"}]}
+            result = self.client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json=payload)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["ob_read"], "read")
+        self.assertEqual(result.json()["ob_save"], "saved")
+        self.assertIn(("breath", {}), calls)
+        self.assertIn("只有此空间才有的记忆", prompts[0])
+        self.assertIn("已归档原话", prompts[1])
+        self.assertNotIn("[OB搜索:", result.json()["text"])
+
+    def test_group_ob_archive_recall_requires_scope_and_owner(self):
+        cid = "64a4202c-01e6-49c2-9e8c-a55c121d0f01"
+        route = "/loop/group-recall"
+        body = {"server": "ob-group", "conversation_id": cid, "query": "旧约定"}
+        headers = {"Authorization": "Bearer " + loop.RELAY_SECRET}
+        tool = SimpleNamespace(name="chat_search", inputSchema={"properties": {
+            "conversation_id": {}, "query": {}, "limit": {},
+        }})
+        rows = [{"conversation_id": cid, "speaker": "甲", "text": "本群的原文"},
+                {"conversation_id": "另一私人会话", "text": "别的会话"},
+                {"text": "没有来源的内容"}]
+        call = AsyncMock(return_value=SimpleNamespace(isError=False, structuredContent={"messages": rows}))
+        ob = SimpleNamespace(status="online", tools=[tool], call=call)
+        with patch.object(loop.mcp_manager, "servers", {"ob-group": ob}):
+            self.assertEqual(self.client.post(route, json=body).status_code, 401)
+            scoped = self.client.post(route, headers=headers, json=body)
+            self.assertEqual(scoped.status_code, 200, scoped.text)
+            self.assertEqual(scoped.json(), {"status": "read", "rows": [{"speaker": "甲", "created_at": "", "text": "本群的原文"}]})
+            call.assert_awaited_once_with("chat_search", {"conversation_id": cid, "query": "旧约定", "limit": 8})
+            tool.inputSchema["properties"].pop("conversation_id")
+            self.assertEqual(self.client.post(route, headers=headers, json=body).json()["status"], "unsupported")
+            self.assertEqual(call.await_count, 1)
+
+    def test_group_ob_digest_requires_private_http_space_and_confirmed_hold(self):
+        route = "/loop/group-ob-digest"
+        headers = {"Authorization": "Bearer " + loop.RELAY_SECRET}
+        payload = {"server": "ob-person", "excluded": ["ob-group"], "text": "已约好读书",
+                   "evidence": "[群聊 · 角色]\n定在星期五吧"}
+        hold = SimpleNamespace(name="hold", inputSchema={"properties": {
+            "content": {}, "source_content": {}, "domain": {}, "tags": {},
+        }})
+        call = AsyncMock(return_value=SimpleNamespace(isError=False, structuredContent={"result": "新建→memo-12 跨场景回顾"}))
+        person = SimpleNamespace(cfg={"url": "https://ob.invalid/private/mcp"}, status="online", tools=[hold], call=call)
+        group = SimpleNamespace(cfg={"url": "https://ob.invalid:443/private/mcp/"}, status="online", tools=[])
+        with patch.object(loop.mcp_manager, "servers", {"ob-person": person, "ob-group": group}):
+            self.assertEqual(self.client.post(route, json=payload).status_code, 401)
+            self.assertEqual(self.client.post(route, headers=headers, json=payload).json(), {"status": "blocked"})
+            call.assert_not_awaited()
+            group.cfg["url"] = "https://ob.invalid/group/mcp"
+            self.assertEqual(self.client.post(route, headers=headers, json=payload).json(),
+                             {"status": "saved", "bucket": "memo-12"})
+            call.assert_awaited_once_with("hold", {"content": "【跨场景回顾 · 自动总结】\n已约好读书",
+                                                   "source_content": payload["evidence"], "domain": "跨场景回顾",
+                                                   "tags": "Émoi,自动总结"})
+            call.return_value.structuredContent = {"result": "没有收到确认"}
+            self.assertEqual(self.client.post(route, headers=headers, json=payload).json(), {"status": "uncertain"})
+            hold.inputSchema["properties"].pop("source_content")
+            self.assertEqual(self.client.post(route, headers=headers, json=payload).json(), {"status": "unsupported"})
+            self.assertEqual(call.await_count, 2)
+
+    def test_group_model_uses_scoped_archive_and_ignores_private_ob_binding(self):
+        agent = {"name": "test route", "protocol": "openai", "key": "fixture", "model": "fixture",
+                 "url": "https://provider.invalid/v1"}
+        call = AsyncMock()
+        answer = AsyncMock(return_value={"text": "记得呀"})
+        body = {"route": "default", "name": "甲", "profile": {"ob_server": "private"},
+                "group": {"title": "测试群", "archive": [{"text": "群里曾说过这句"}]},
+                "history": [{"id": "p", "author": "human", "text": "记得吗"}]}
+        with patch.object(loop, "main_chain", return_value=[agent]), patch.object(loop, "complete_chat", answer), \
+             patch.object(loop, "contact_ob", call):
+            result = self.client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json=body)
+        self.assertEqual(result.status_code, 200, result.text)
+        call.assert_not_awaited()
+        self.assertIn("群里曾说过这句", answer.await_args.args[1][0]["content"])
+
+    def test_ob_space_relay_requires_owner(self):
+        route = "/app/loop/contact-ob/space"
+        fixture = {"space":"ob-space-three","url":"https://third.example.invalid/mcp"}
+        with TestClient(relay.app) as client, patch.object(relay, "loop_json", return_value={"servers":[]}) as proxy:
+            self.assertEqual(client.post(route, json=fixture).status_code, 401)
+            proxy.assert_not_called()
+            result = client.post(route, json=fixture, headers={"Authorization":"Bearer test-owner-secret-only"})
+            self.assertEqual(result.status_code, 200)
+            proxy.assert_called_once_with("/loop/contact-ob/space", method="POST", body=fixture)
+
     def test_manage_named_connections_and_route_replies(self):
         saved = self.client.post(self.root, json=self.first)
         self.assertEqual(saved.status_code, 200, saved.text)
@@ -74,12 +324,12 @@ class ModelConnectionTests(unittest.TestCase):
         message = {"contact_id": "contact-one", "name": "测试", "history": [{"author": "human", "text": "你好"}]}
         with patch.object(loop, "complete_chat", return_value={"text": "reply"}) as send:
             for row, key in zip(rows, (self.first["key"], second["key"])):
-                result = self.client.post("/loop/contact-reply", json={**message, "route": row["id"]})
+                result = self.client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json={**message, "route": row["id"]})
                 self.assertEqual(result.json(), {"text": "reply"})
                 self.assertEqual(send.await_args.args[0]["model"], row["model"])
                 self.assertEqual(send.await_args.args[0]["key"], key)
             self.assertEqual(self.client.delete(self.root + "/" + first["id"]).status_code, 200)
-            self.assertEqual(self.client.post("/loop/contact-reply", json={**message, "route": first["id"]}).status_code, 404)
+            self.assertEqual(self.client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json={**message, "route": first["id"]}).status_code, 404)
             self.assertEqual(send.await_count, 2)
 
     def test_fetch_models_uses_saved_key_only_for_matching_address(self):
@@ -128,6 +378,21 @@ class ModelConnectionTests(unittest.TestCase):
         self.assertEqual(requests[0].url.path, "/v1/models")
         self.assertEqual(requests[0].headers["x-api-key"], payload["key"])
 
+    def test_contact_worldbook_matches_recent_messages_and_parses_media_intent(self):
+        loop.save_config({"agents": {"gpt": self.first}})
+        payload = {"route":"gpt", "contact_id":"contact-one", "name":"测试",
+                   "profile":{"instructions":"用短句", "worldbook":"雨,雪\n关键词条目\n\n*\n常驻条目\n\n花\n无关条目",
+                              "voice_connection":"test-voice"},
+                   "history":[{"author":"human", "text":"外面下雨了"}]}
+        with patch.object(loop, "complete_chat", return_value={"text":"[voice]\n我听到啦"}) as send:
+            result = self.client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json=payload)
+        self.assertEqual(result.json(), {"text":"我听到啦", "voice_reply":True})
+        prompt = send.await_args.args[1][0]["content"]
+        self.assertIn("用短句", prompt)
+        self.assertIn("关键词条目", prompt)
+        self.assertIn("常驻条目", prompt)
+        self.assertNotIn("无关条目", prompt)
+
     def test_contact_subscription_does_not_change_legacy_gpt_configuration(self):
         loop.save_config({"agents": {"gpt": {**self.first, "connection_mode": "api", "subscription_model": "old-plan"}}})
         self.assertEqual(self.client.get(self.root).json()["subscription_model"], "old-plan")
@@ -136,10 +401,10 @@ class ModelConnectionTests(unittest.TestCase):
         with patch.object(loop, "plan_chat", return_value={"text": "plan reply"}) as plan, patch.object(
             loop, "complete_chat", return_value={"text":"API reply"}
         ) as api:
-            self.assertEqual(self.client.post("/loop/contact-reply", json={**message, "route":"chatgpt-plan"}).json(),
+            self.assertEqual(self.client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json={**message, "route":"chatgpt-plan"}).json(),
                              {"text": "plan reply"})
             self.assertEqual(plan.await_args.args[0], {"model": "new-plan"})
-            self.assertEqual(self.client.post("/loop/contact-reply", json={**message, "route":"gpt"}).json(),
+            self.assertEqual(self.client.post("/loop/contact-reply", headers={"Authorization": "Bearer " + loop.RELAY_SECRET}, json={**message, "route":"gpt"}).json(),
                              {"text": "API reply"})
             self.assertEqual(api.await_args.args[0]["model"], self.first["model"])
         self.assertEqual(loop.load_config()["agents"]["gpt"]["subscription_model"], "old-plan")
@@ -404,6 +669,44 @@ class OwnerDataTests(unittest.TestCase):
         owner_reply = {"author": "user", "text": "Thank you", "at": "2026-10-25T12:01:00Z"}
         self.assertEqual(self.client.patch("/emoi/workspace/" + note["id"], json={**updated, "data": {**data, "replies": [reply, owner_reply]}}).status_code, 200)
         self.assertEqual(ai(kind="annotation", scope="gpt", title="rewritten", content=note["content"], data={**data, "replies": [reply, owner_reply]}).status_code, 403)
+        favorite = self.client.patch("/emoi/workspace/" + note["id"], json={
+            **updated, "version": updated["version"] + 1, "data": {**data, "replies": [reply, owner_reply], "reading_favorite": True}
+        }).json()["item"]
+        ai_reply = self.client.post("/emoi/assistant/workspace", json={
+            **ctx, **favorite, "action": "update", "data": {**favorite["data"], "reading_favorite": False,
+                "replies": [reply, owner_reply, {**reply, "text": "Thanks"}]}
+        })
+        self.assertEqual(ai_reply.status_code, 200, ai_reply.text)
+        self.assertTrue(ai_reply.json()["item"]["data"]["reading_favorite"])
+
+    def test_reading_plan_and_finished_family_event_preserve_scope_and_playlist(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        song = self.record("track", "shared", title="共读音乐", data={"audio_url": "https://example.net/test.mp3"})
+        playlist = self.record("playlist", "shared", title="晚间阅读", data={"track_ids": [song["id"]]})
+        book = self.record("book", "shared", title="夜读", content="PRIVATE_BODY", data={
+            "status": "planned", "reading_playlist": playlist["id"]})
+        url = "/emoi/workspace/" + book["id"]
+        failure = self.client.patch(url, json={**book, "data": {**book["data"], "reading_track": song["id"]}})
+        self.assertEqual(failure.status_code, 422)
+        failure = self.client.patch(url, json={**book, "data": {**book["data"], "reading_playlist": song["id"]}})
+        self.assertEqual(failure.status_code, 422)
+        def events():
+            return [entry for entry in self.client.get("/emoi/workspace/family").json()["items"]
+                    if entry["kind"] == "book_finished"]
+        self.assertEqual(events(), [])
+        done = self.client.patch(url, json={**book, "data": {**book["data"], "status": "finished"}}).json()["item"]
+        self.assertEqual(events(), [])
+        marked = self.client.patch(url, json={**done, "data": {**done["data"], "reading_finished_on": today}}).json()["item"]
+        self.assertEqual([(entry["source_id"], entry["title"], entry["detail"]) for entry in events()],
+                         [(book["id"], "读完书 · 夜读", "")])
+        private = self.client.patch(url, json={**marked, "scope": "gpt"}).json()["item"]
+        self.assertNotIn("reading_finished_on", private["data"])
+        self.assertEqual(events(), [])
+        self.assertEqual(self.client.delete('/emoi/workspace/' + playlist['id'], params={"version": playlist["version"]}).status_code, 200)
+        self.assertEqual(self.client.patch(url, json={**private, "title": "仍可编辑"}).status_code, 200)
 
     def test_workspace_assistant_scope_and_cancel_gate(self):
         for scope in ("shared", "gpt", "claude", "group"):
@@ -423,6 +726,59 @@ class OwnerDataTests(unittest.TestCase):
             c.execute("UPDATE emoi_runs SET state='cancelled'")
         self.assertEqual(call(action="create", kind="todo", scope="group", title="late").status_code, 409)
 
+    def test_owner_memos_do_not_enter_assistant_workspace(self):
+        workspace = "/emoi/workspace"
+        memo = {"kind": "memo", "scope": "private", "title": "专属备忘", "content": "不要注入模型", "data": {"done": False}}
+        result = self.client.post(workspace, json=memo)
+        self.assertEqual(result.status_code, 200, result.text)
+        item = result.json()["item"]
+        self.assertEqual(self.client.post(workspace, json={**memo, "scope": "shared"}).status_code, 422)
+        recorded = self.client.get(workspace, params={"kind": "memo", "scope": "private"}).json()["items"]
+        self.assertEqual([x["id"] for x in recorded], [item["id"]])
+        target = workspace + "/" + item["id"]
+        self.assertEqual(self.client.patch(target, json={**item, "data": {"done": True}}).json()["item"]["data"], {"done": True})
+        self.assertEqual(self.client.patch(target, json=item).status_code, 409)
+        context = self.active_run("group")
+        read = self.client.post("/emoi/assistant/workspace", json={**context, "action": "list", "kind": "memo"})
+        self.assertEqual(read.json()["items"], [])
+        self.assertEqual(self.client.post("/emoi/assistant/workspace", json={**context, **memo, "action": "create"}).status_code, 403)
+
+    def test_published_story_is_idempotent_and_keeps_old_edition_notes(self):
+        workspace = "/emoi/workspace"
+        draft = {"kind": "journal", "scope": "gpt", "title": "新故事", "content": "原句",
+                 "data": {"emoi_story": True}}
+        story = self.client.post(workspace, json=draft).json()["item"]
+        route = workspace + "/stories/" + story["id"] + "/publish"
+        first = self.client.post(route, json={"version": 1}).json()
+        book = first["item"]
+        self.assertTrue(first["created"])
+        self.assertEqual(book["scope"], "gpt")
+        self.assertEqual(self.client.post(route, json={"version": 1}).json(), {"item": book, "created": False})
+        note = self.client.post(workspace, json={"kind": "annotation", "scope": "gpt", "title": "原句",
+            "content": "批注", "data": {"book_id": book["id"], "quote": "原句", "para": 0, "start": 0, "end": 2}})
+        self.assertEqual(note.status_code, 200, note.text)
+        self.assertEqual(self.client.patch(workspace + "/" + story["id"], json={**story, "content": "重写"}).status_code, 200)
+        self.assertEqual(self.client.post(route, json={"version": 1}).status_code, 409)
+        revised = self.client.post(route, json={"version": 2}).json()["item"]
+        self.assertNotEqual(revised["id"], book["id"])
+        self.assertEqual(revised["content"], "重写")
+        notes = self.client.get(workspace, params={"kind": "annotation"}).json()["items"]
+        self.assertEqual([row["data"]["book_id"] for row in notes], [book["id"]])
+
+    def test_music_settings_survive_track_updates_and_require_valid_intervals(self):
+        workspace = "/emoi/workspace"
+        track = {"kind": "track", "title": "海边", "scope": "shared", "content": "", "data": {
+            "audio_url": "https://example.org/audio.mp3",
+            "lyrics": "[00:01.50]第一句\n[00:04.00]第二句", "clip_start": 1.5, "clip_end": 4}}
+        result = self.client.post(workspace, json=track)
+        self.assertEqual(result.status_code, 200, result.text)
+        item = result.json()["item"]
+        self.assertEqual(item["data"], track["data"])
+        route = workspace + "/" + item["id"]
+        self.assertEqual(self.client.patch(route, json={**item, "data": {**item["data"], "clip_end": 1.5}}).status_code, 422)
+        self.assertEqual(self.client.patch(route, json={**item, "data": {**item["data"], "lyrics": "无时间戳"}}).status_code, 422)
+        self.assertEqual(self.client.patch(route, json={**item, "title": "新标题"}).json()["item"]["data"], track["data"])
+
     def test_whispers_are_only_projected_into_their_room(self):
         for scope in ("shared", "gpt", "claude", "group"):
             self.record("whisper", scope)
@@ -437,7 +793,9 @@ class OwnerDataTests(unittest.TestCase):
         self.assertEqual(whisper_context(relay.DB_PATH, "emoi-claude", "gpt"), "")
 
     def test_workspace_backup_remaps_book_and_annotation_and_rolls_back_bad_import(self):
-        book = self.record("book", content="READING_MARKER")
+        track = self.record("track", "shared", data={"audio_url": "https://example.net/reading.ogg"})
+        playlist = self.record("playlist", "shared", data={"track_ids": [track["id"]]})
+        book = self.record("book", content="READING_MARKER", data={"reading_playlist": playlist["id"]})
         self.record("annotation", data={"book_id": book["id"], "quote": "READING"})
         backup = self.client.get("/emoi/export").json()
         r = self.client.post("/emoi/import", json=backup)
@@ -445,8 +803,12 @@ class OwnerDataTests(unittest.TestCase):
         rows = self.client.get("/emoi/workspace").json()["items"]
         imported_book = next(x for x in rows if x["kind"] == "book" and x["author"] == "imported")
         imported_ann = next(x for x in rows if x["kind"] == "annotation" and x["author"] == "imported")
+        imported_playlist = next(x for x in rows if x["kind"] == "playlist" and x["author"] == "imported")
+        imported_track = next(x for x in rows if x["kind"] == "track" and x["author"] == "imported")
         self.assertNotEqual(imported_book["id"], book["id"])
         self.assertEqual(imported_ann["data"]["book_id"], imported_book["id"])
+        self.assertEqual(imported_book["data"]["reading_playlist"], imported_playlist["id"])
+        self.assertEqual(imported_playlist["data"]["track_ids"], [imported_track["id"]])
         self.assertTrue(self.client.post("/emoi/import", json=backup).json()["duplicate"])
         bad = {"format": "emoi-v04", "messages": [{"text": "ROLLBACK", "from": "human", "meta": {"api_session": "emoi-gpt"}}], "workspace": [{"id": "bad-ann", "kind": "annotation", "scope": "gpt", "title": "bad", "content": "", "data": {"book_id": "missing", "quote": "q"}}]}
         self.assertEqual(self.client.post("/emoi/import", json=bad).status_code, 422)

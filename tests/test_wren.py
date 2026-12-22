@@ -269,7 +269,8 @@ class WrenTests(unittest.TestCase):
         desire_cfg = dict(cfg['desire'])
         desire_cfg['enabled'] = True
         desire_cfg['autonomy'] = True
-        self.setting(enabled=True, idle_min=1800, idle_max=1800, daily_limit=40, desire=desire_cfg)
+        self.setting(enabled=True, idle_min=1800, idle_max=1800, daily_limit=40,
+                     quiet_start=0, quiet_end=0, desire=desire_cfg)
         with w.connection(self.path) as db:
             db.execute('UPDATE emoi_wren_clock SET next_at=? WHERE scope=?', (time.time() - 1, 'gpt'))
         result = {'text': '{"action":"pass","text":""}', 'usage': {'prompt_tokens': 12}}

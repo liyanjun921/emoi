@@ -102,3 +102,10 @@ Copyright (c) 2026 wynsyl1014. Its original LICENSE and documentation live
 in backend/vendor/open_watch_cinema/. The only vendored source changes add
 an optional idempotency nonce to room messages; Luné's authenticated proxy,
 upload, guest model loop and water-light page are separate host additions.
+
+AionsHome
+---------
+Émoi adapts living-space models and message controls from death34018-hue/AionsHome at
+e1662988a47a4973485452ddf9c2815db843517f. See backend/vendor/aionshome/ for
+the original MIT notice and provenance. Émoi uses its own authenticated
+workspace and frontend for the corresponding features.

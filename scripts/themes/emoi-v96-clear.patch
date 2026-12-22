@@ -1,0 +1,1398 @@
+--- a/web/emoi-art-pages.js
++++ b/web/emoi-art-pages.js
+@@ -18,10 +18,11 @@
+  if(back)header.append(u.actionButton('返回','back',back,'ep-art-round'));
+  header.append(labels,...actions);return header;
+ }
+-function nav(u,active){
++function nav(u,active,navigate=id=>u.openApp(id),items){
+  const bar=u.create('nav','ep-art-dock ep-art-only');bar.setAttribute('aria-label','主要页面');
+- for(const [key,label,icon] of [['home','首页','room'],['chat','消息','chat'],['room','Room','heart'],['calendar','日历','calendar'],['settings','设置','settings']]){
+-  const button=u.actionButton(label,icon,()=>u.openApp(key),'ep-dock-tab');
++ const center=active==='study'?['study','书房','reading']:['room','Room','heart'];
++ for(const [key,label,icon] of items||[['home','首页','room'],['chat','消息','chat'],center,['calendar','日历','calendar'],['settings','设置','settings']]){
++  const button=u.actionButton(label,icon,()=>navigate(key,button),'ep-dock-tab');
+   button.append(u.create('span','',label));
+   if(active===key)button.setAttribute('aria-current','page');
+   bar.append(button);
+--- a/web/emoi-art.css
++++ b/web/emoi-art.css
+@@ -50,47 +50,31 @@
+ body[data-ui-mode=art]:not([data-phone-screen=legacy]) #app { display:none; }
+ body[data-ui-mode=art][data-phone-screen=legacy] #epLegacyHome { display:grid; }
+ body[data-ui-mode=art] .ep-view { width:100%; min-height:0; position:relative; }
+-body[data-ui-mode=art] .ep-art-home-scroll {
+- flex:1; overflow:auto; scrollbar-width:thin; width:min(100%,1080px); margin-inline:auto;
+- display:grid; align-content:start; gap:clamp(16px,4vh,42px);
+- padding:max(20px,env(safe-area-inset-top)) clamp(19px,6vw,62px) max(26px,env(safe-area-inset-bottom));
+-}
+-.ep-art-home-top { display:flex; justify-content:space-between; align-items:center; }
+-.ep-art-home-top h1 { margin:0; font:italic 400 clamp(26px,5vw,40px)/1 Georgia,serif; color:#f8fcff; text-shadow:0 2px 12px #29495765; }
+ .ep-art-round {
+  width:39px; height:39px; display:grid; place-items:center; border-radius:50%; background:#e1f2fa52;
+  box-shadow:inset 0 1px 1px #fff8; color:#f8feff; border:1px solid #f4fcff53; cursor:pointer;
+ }
+-.ep-art-round svg,.ep-art-app-icon svg { width:20px; height:20px; }
+-.ep-art-clock { display:flex; align-items:center; flex-direction:column; gap:5px; color:#f8feff; text-shadow:0 2px 22px #244d6072; }
+-.ep-art-clock span { font-size:clamp(12px,2vw,15px); letter-spacing:.14em; }
+-.ep-art-clock time { font:300 clamp(68px,15vw,128px)/.99 Georgia,serif; letter-spacing:-.085em; padding-right:.08em; }
+-.ep-art-pair { display:grid; justify-items:center; gap:12px; }
+-.ep-art-together { border-radius:999px; font-size:13px; box-shadow:var(--ep-art-shadow); background:#e1f0f5ad; }
+-.ep-art-note {
+- width:min(100%,430px); min-height:66px; text-align:center; padding:12px 20px; border-radius:22px;
+- color:var(--ep-art-ink); background:var(--ep-art-panel); border:1px solid var(--ep-art-border); box-shadow:var(--ep-art-shadow); backdrop-filter:blur(13px);
+-}
+-.ep-art-note > * { margin:4px 0; }
+-.ep-art-note .ep-space-action { margin-left:10px; min-height:30px; padding:3px 11px; font-size:12px; }
+-.ep-art-launcher { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(8px,2vw,16px); }
+-.ep-art-app {
+- display:flex; align-items:flex-start; flex-direction:column; text-align:left; justify-content:center;
+- min-height:102px; padding:14px 18px; gap:9px; border:1px solid var(--ep-art-border); border-radius:24px;
+- color:var(--ep-art-ink); background:var(--ep-art-panel); box-shadow:var(--ep-art-shadow); backdrop-filter:blur(13px);
+-}
+-.ep-art-app-icon {
+- display:grid; place-items:center; width:34px; height:34px; border-radius:12px;
+- background:#e5f4f961; box-shadow:inset 0 1px 1px #fff9; color:inherit;
+-}
+-.ep-art-app-copy { display:grid; gap:3px; }
+-.ep-art-app strong { font-size:16px; font-weight:600; }
+-.ep-art-app small { font-size:11px; opacity:.77; }
+-@media(max-width:690px){
+- .ep-art-launcher { grid-template-columns:repeat(2,minmax(0,1fr)); }
+- .ep-art-app { min-height:66px; flex-direction:row; justify-content:flex-start; align-items:center; padding:9px 11px; border-radius:19px; }
+- .ep-art-app strong { font-size:14px; }
+-}
++.ep-art-round svg { width:20px; height:20px; }
++
++.ep-art-sky-dialog[open] {
++ position:fixed; inset:auto 12px max(14px,env(safe-area-inset-bottom)); width:min(calc(100% - 24px),470px);
++ max-width:none; margin:auto; padding:16px; border-radius:25px; color:#2c434f;
++ background:#eff2edfa; border:1px solid #fafbf6; box-shadow:0 14px 42px #2c485b52; backdrop-filter:blur(18px);
++}
++.ep-art-sky-dialog::backdrop { background:#33283549; }
++.ep-art-sky-heading { display:flex; justify-content:space-between; align-items:center; margin:0 0 12px; gap:10px; }
++.ep-art-sky-heading h2 { margin:0; font:500 19px/1.2 var(--ep-font-editorial); }
++.ep-art-sky-heading .ep-art-round { width:35px; height:35px; color:inherit; background:#d2e3ec92; border-color:#698f9f49; }
++.ep-art-sky-choices { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
++.ep-art-sky-dialog .ep-space-action {
++ width:100%; min-height:40px; padding:6px; border-radius:12px; background:#faf8efb8;
++ color:#2e4a59; font-size:13px;
++}
++.ep-art-sky-dialog .ep-space-action[aria-pressed=true] { background:#cbdfea; color:#253e4d; border-color:#90b1c2; }
++.ep-art-sky-location:not([hidden]) { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; margin-top:10px; }
++.ep-art-sky-status { grid-column:1 / -1; color:#405b69; margin:0; font-size:12px; line-height:1.5; }
++.ep-art-sky-location .ep-space-action { width:fit-content; padding-inline:10px; min-height:33px; }
++.ep-art-sky-location a.ep-space-action { background:transparent; border-color:transparent; text-decoration:underline; }
+ body[data-ui-mode=art] .ep-im-screen { align-items:center; color:var(--ep-art-ink); }
+ body[data-ui-mode=art] .ep-im-header {
+  width:min(100%,900px); display:grid; grid-template-columns:1fr minmax(80px,1.6fr) 1fr; gap:6px; min-height:68px;
+@@ -179,9 +163,11 @@
+ 
+ /* Clear glass shared by the art screens, with layout tuned for each page. */
+ body[data-ui-mode=art], .ep-art-repository {
+- --ep-clear-glass:linear-gradient(135deg,#e9f7fa35,#e9f7fa0e 52%,#e9f7fa32);
+- --ep-glass-edge:#f5ffff59;
+- --ep-glass-light:inset 0 1px 2px #f7ffff42,inset 0 -1px 2px #efffff2e,0 8px 22px #25475214;
++ --ep-clear-glass:linear-gradient(144deg,#edf7f84f,#c6e1e42b 57%,#dbeff344);
++ --ep-frosted-glass:linear-gradient(145deg,#f0fbffd2,#c5dfe6a9 85%);
++ --ep-glass-blur:blur(13px) saturate(112%);
++ --ep-glass-edge:#f5ffff86;
++ --ep-glass-light:inset 0 1px 2px #f7ffff7a,inset 0 -1px 2px #efffff36,0 8px 22px #25475221;
+  --ep-paper-ink:#223f48;
+  --ep-white:#fbffff;
+  --ep-font-editorial:Georgia,'Songti SC',STSong,'Noto Serif CJK SC',serif;
+@@ -256,7 +242,6 @@
+ body[data-ui-mode=art] .ep-message-settings-tab { display:none; }
+ body[data-ui-mode=art] .ep-messages-top:has(.ep-message-title) { display:grid; grid-template-columns:42px minmax(0,1fr) 42px; gap:7px; align-items:center; padding:12px 17px 7px; padding-top:max(12px,env(safe-area-inset-top)); }
+ body[data-ui-mode=art] .ep-messages-top:has(.ep-message-title) > button:not(.ep-art-only):not(:last-child) { display:none; }
+-body[data-ui-mode=art] .ep-moments .ep-messages-top:has(.ep-message-title) > button:first-child { display:grid; }
+ .ep-message-title { text-align:center; font:400 19px/1.2 var(--ep-font-editorial); }
+ body[data-ui-mode=art] .ep-messages:has(.ep-message-title) .ep-messages-list > h1 { display:none; }
+ body[data-ui-mode=art] .ep-messages-top .ep-messages-action,
+@@ -306,7 +291,7 @@
+ .ep-art-calendar-results { margin-bottom:13px; }
+ .ep-art-calendar-grid { display:grid; gap:10px; }
+ .ep-art-calendar-grid :is(.calendar-month-card,.calendar-detail),.ep-art-settings-rows,.ep-settings-brand,.ep-repo-tools,.ep-repo-card {
+- background:var(--ep-clear-glass); border:1px solid var(--ep-glass-edge); box-shadow:var(--ep-glass-light); backdrop-filter:blur(11px) saturate(110%);
++ background:var(--ep-clear-glass); border:1px solid var(--ep-glass-edge); box-shadow:var(--ep-glass-light); backdrop-filter:var(--ep-glass-blur);
+  color:inherit;
+ }
+ .ep-art-calendar-grid :is(.calendar-month-card,.calendar-detail) { padding:11px 12px; border-radius:24px; margin:0; }
+@@ -390,13 +375,8 @@
+ .ep-repo-editor form input,.ep-repo-editor form select { width:100%; border:1px solid #b0cbd3; border-radius:11px; padding:7px; color:#22404b; background:#fff8; }
+ .ep-repo-form-actions { display:flex; justify-content:end; gap:6px; }
+ 
+-.ep-study-cover { width:100%; min-height:156px; display:grid; align-content:end; gap:4px; text-align:left; padding:19px; border:1px solid #eeffff80; border-radius:19px; overflow:hidden;
+- background:linear-gradient(8deg,#254655a8,transparent 75%),url('assets/lily-water.webp') center 55%/cover; color:white; }
+-.ep-study-cover span { font:400 25px/1.15 var(--ep-font-editorial); }
+-.ep-study-cover small { font-size:12px; }
+-body[data-ui-mode=art] .ep-art-study .ep-space-body,body[data-ui-mode=art] .ep-art-story .ep-space-body { padding-top:4px; }
+-body[data-ui-mode=art] .ep-study-shelves .ep-space-links { gap:6px; }
+-body[data-ui-mode=art] .ep-study-shelves .ep-list-row,.ep-art-story .ep-space-links .ep-list-row { margin:0; min-height:42px; border-radius:13px; }
++body[data-ui-mode=art] .ep-art-story .ep-space-body { padding-top:4px; }
++body[data-ui-mode=art] .ep-art-story .ep-space-links .ep-list-row { margin:0; min-height:42px; border-radius:13px; }
+ body[data-ui-mode=art] .ep-art-story .ep-space-card { color:#faffff; background:var(--ep-clear-glass); border-color:var(--ep-glass-edge); }
+ .ep-story-page { border:1px solid #e7faff8a; border-radius:15px; min-height:50vh; padding:16px clamp(17px,5vw,38px) 30px; background:linear-gradient(145deg,#e7f2f8ec,#cadfe8d9); color:#223f48; box-shadow:0 9px 26px #15425333; }
+ .ep-story-page h2 { font:400 24px/1.3 var(--ep-font-editorial); margin:13px 0 19px; }
+@@ -424,7 +404,7 @@
+ }
+ html[data-ep-keyboard] body[data-ui-mode=art] :is(.ep-art-dock,.ep-im-bottom-nav) { display:none !important; }
+ html[data-ep-keyboard] body[data-ui-mode=art] .ep-im-picker { bottom:65px; }
+-body[data-ui-mode=art] :is(.ep-contact-screen,.ep-art-study,.ep-art-story) { background:none; }
++body[data-ui-mode=art] :is(.ep-contact-screen,.ep-art-story) { background:none; }
+ body[data-ui-mode=art] .ep-contact-screen .ep-page-header { -webkit-backdrop-filter:none; backdrop-filter:none; }
+ body[data-ui-mode=art] .ep-art-settings-rows .ep-list-copy { flex-direction:row; }
+ body[data-ui-mode=art] .ep-art-settings-rows :is(.ep-list-avatar,.ep-list-copy strong,.ep-list-copy small) { color:#f5ffff; }
+@@ -441,6 +421,372 @@
+ body[data-ui-mode=art] .ep-im-mic > svg { display:none; }
+ body[data-ui-mode=art] .ep-im-mic .ep-art-mic { display:grid !important; place-items:center; }
+ 
++/* Message retains the shared controls while laying them out over one photographic surface. */
++body[data-ui-mode=art] .emoi-phone-host:has(:is(.ep-im-screen,.ep-messages,.ep-contact-screen))::before {
++ background:
++  linear-gradient(180deg,#294c5a9c 0%,#7197a939 25%,#b1d8e318 54%,#294c5a80 100%),
++  var(--emoi-active-wallpaper,url('assets/emoi-white-lilies.webp')) center 50%/cover;
++}
++body[data-ui-mode=art][data-dark=true] .emoi-phone-host:has(:is(.ep-im-screen,.ep-messages,.ep-contact-screen))::before {
++ background:
++  linear-gradient(180deg,#111f2fe6,#1d34487e 46%,#11272ae0),
++  var(--emoi-active-wallpaper,url('assets/emoi-white-lilies.webp')) center 50%/cover;
++}
++body[data-ui-mode=art] #emoiPhoneView:is(.ep-im-screen,.ep-messages,.ep-contact-screen) {
++ --message-width:680px;
++ --message-gutter:clamp(14px,4.3vw,24px);
++ --message-surface:linear-gradient(134deg,#edfaffb5,#c5e0e780 75%,#effeff88);
++ --message-ink:#203842;
++ --message-muted:#365460;
++ background:none;
++}
++body[data-ui-mode=art][data-dark=true] #emoiPhoneView:is(.ep-im-screen,.ep-messages,.ep-contact-screen) {
++ --message-surface:linear-gradient(134deg,#325160ec,#1c3847c7 75%,#396273bd);
++ --message-ink:#f5fcff;
++ --message-muted:#cce1ea;
++}
++body[data-ui-mode=art] #emoiPhoneView :is(.ep-im-header,.ep-messages-top,.ep-contact-screen .ep-page-header,.ep-im-timeline,.ep-im-footer) {
++ width:min(100%,var(--message-width,680px));
++}
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen {
++ display:grid; grid-template-columns:[main-start] minmax(0,1fr) [main-end];
++ grid-template-rows:auto minmax(0,1fr) repeat(5,auto);
++ justify-items:center; align-items:stretch;
++}
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > :is(.ep-im-header,.ep-im-timeline,.ep-im-notice,.ep-im-reply-controls,.ep-im-pending,.ep-im-footer,.ep-message-nav) { grid-column:main; }
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > .ep-im-header { grid-row:1; }
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > .ep-im-timeline { grid-row:2; }
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > .ep-im-notice { grid-row:3; }
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > .ep-im-reply-controls { grid-row:4; }
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > .ep-im-pending { grid-row:5; }
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > .ep-im-footer { grid-row:6; }
++body[data-ui-mode=art] #emoiPhoneView.ep-im-screen > .ep-message-nav { grid-row:7; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-header {
++ grid-template-columns:1fr minmax(0,1.65fr) 1fr;
++ gap:4px; min-height:80px; padding:max(15px,env(safe-area-inset-top)) var(--message-gutter) 9px;
++}
++body[data-ui-mode=art] #emoiPhoneView .ep-im-actions { justify-self:end; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-activity { text-shadow:0 1px 5px #153543; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-activity[data-local]::before { background:#d9e9ea; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-timeline { padding:14px var(--message-gutter); }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-history { gap:9px; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-row { margin-bottom:4px; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-conversation-start :is(p,small),
++body[data-ui-mode=art] #emoiPhoneView .ep-im-notice { color:#f5fbff; text-shadow:0 1px 6px #20343d; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-notice { font-size:11px; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-row .ep-im-bubble {
++ color:var(--message-ink); background:var(--message-surface);
++ border:1px solid #f6ffff7a; box-shadow:inset 0 1px 2px #fbffff9e,0 3px 10px #1e435222;
++ backdrop-filter:blur(9px) saturate(114%);
++}
++body[data-ui-mode=art] #emoiPhoneView .ep-im-bubble[data-media=image] img {
++ max-width:min(54vw,230px); max-height:185px; width:auto; height:auto;
++}
++body[data-ui-mode=art] #emoiPhoneView .ep-im-footer { padding-inline:var(--message-gutter); }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-composer {
++ min-height:55px; background:linear-gradient(120deg,#edfaff4d,#90b4c36b 75%,#edfaff38);
++ color:#fcffff; border-color:#f8ffff72; box-shadow:inset 0 1px 3px #fff7,0 4px 15px #25445531;
++}
++body[data-ui-mode=art] #emoiPhoneView .ep-im-composer textarea { color:#fbffff; text-shadow:0 1px 4px #31505c; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-composer :is(.ep-im-mic,.ep-im-submit) { align-self:center; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-submit { background:#286276; }
++body[data-ui-mode=art] #emoiPhoneView .ep-im-shortcuts button { min-width:33px; min-height:28px; }
++body[data-ui-mode=art] #emoiPhoneView :is(.ep-im-composer,.ep-im-notice,.ep-record-bar,.ep-im-pending,.ep-im-typing,.ep-im-conversation-start)[hidden] { display:none; }
++body[data-ui-mode=art] #emoiPhoneView .ep-message-nav {
++ width:min(calc(100% - 2 * var(--message-gutter)),calc(var(--message-width) - 2 * var(--message-gutter)));
++ justify-self:center; padding:5px; border-radius:999px; margin-top:4px;
++ background:linear-gradient(145deg,#d8eff161,#a7c7d050);
++}
++body[data-ui-mode=art] #emoiPhoneView .ep-message-tab[aria-current] { color:#19313d; }
++body[data-ui-mode=art] #emoiPhoneView :is(.ep-messages-list,.ep-list-scroll) { width:min(100%,var(--message-width,680px)); padding-inline:var(--message-gutter); }
++body[data-ui-mode=art] #emoiPhoneView :is(.ep-messages-search,.ep-moment-card,.ep-moment-form,.ep-contact-management details,.ep-contact-screen .ep-list-row,.ep-thread-row) {
++ background:var(--message-surface); color:var(--message-ink);
++ border:1px solid #f4ffff6e; box-shadow:inset 0 1px 2px #fff5,0 7px 18px #27445215;
++}
++body[data-ui-mode=art] #emoiPhoneView .ep-messages-search::placeholder,
++body[data-ui-mode=art] #emoiPhoneView :is(.ep-moment-meta time,.ep-list-copy small,.ep-thread-preview) { color:var(--message-muted); }
++body[data-ui-mode=art] #emoiPhoneView .ep-messages-search {
++ min-height:42px; padding:9px 16px; margin:0 0 12px;
++}
++body[data-ui-mode=art] #emoiPhoneView.ep-contact-screen .ep-page-header {
++ display:grid; grid-template-columns:42px minmax(0,1fr) 42px; gap:7px;
++ align-items:center; padding: max(12px,env(safe-area-inset-top)) var(--message-gutter) 8px;
++}
++body[data-ui-mode=art] #emoiPhoneView.ep-contact-screen .ep-page-header > button:not(.ep-art-only) { display:none; }
++body[data-ui-mode=art] #emoiPhoneView.ep-contact-screen .ep-page-header > strong {
++ text-align:center; font:400 21px/1.2 var(--ep-font-editorial);
++}
++body[data-ui-mode=art] #emoiPhoneView .ep-contact-management details { padding:7px 13px; margin:0 0 8px; }
++body[data-ui-mode=art] #emoiPhoneView .ep-contact-management summary { grid-template-columns:38px minmax(0,1fr) auto; gap:9px; align-items:center; }
++body[data-ui-mode=art] #emoiPhoneView .ep-contact-management summary::after { grid-area:1 / 3; margin-right:1px; }
++.ep-contact-mark { width:34px; height:34px; border-radius:11px; display:grid; place-items:center; background:#e7f9ff53; }
++.ep-contact-mark svg { width:21px; height:21px; }
++.ep-contact-summary { display:grid; gap:3px; }
++.ep-contact-summary small { font-size:12px; }
++.ep-contact-roster-label { font:400 14px/1.3 var(--ep-font-editorial); margin:13px 3px 7px; color:#fff; text-shadow:0 1px 5px #26424f; }
++body[data-ui-mode=art] #emoiPhoneView .ep-contact-management details .ep-list-row { background:#ffffff22; border-color:#fff3; }
++body[data-ui-mode=art] #emoiPhoneView .ep-moment-compose > svg { display:none; }
++body[data-ui-mode=art] #emoiPhoneView .ep-moment-compose .ep-moment-camera { display:grid !important; place-items:center; }
++body[data-ui-mode=art] #emoiPhoneView.ep-moments { --moment-ink:var(--message-ink); --moment-muted:var(--message-muted); }
++body[data-ui-mode=art] #emoiPhoneView .ep-moment-card { border-radius:23px; }
++body[data-ui-mode=art] #emoiPhoneView :is(.ep-moment-image,.ep-moment-preview img) { margin-top:9px; border-radius:13px; }
++body[data-ui-mode=art] #emoiPhoneView .ep-thread-empty {
++ color:#f5fbff; text-shadow:0 1px 6px #20343d;
++}
++.ep-art-rail-group > summary {
++ list-style:none; cursor:pointer; padding:10px 2px; font-size:14px;
++ display:flex; align-items:center; gap:10px;
++}
++.ep-art-rail-group > summary::-webkit-details-marker { display:none; }
++.ep-art-rail-group > summary::before { content:'›'; font-size:20px; line-height:14px; }
++.ep-art-rail-group[open] > summary::before { transform:rotate(90deg); }
++.ep-art-rail-group[open] > .ep-list-row { padding-inline-start:20px !important; }
++.ep-art-rail[open] > .ep-space-action {
++ color:inherit; background:#edf8fb35; border-color:#efffff5c; font-size:13px; width:100%;
++}
++html[data-ep-keyboard] body[data-ui-mode=art] #emoiPhoneView .ep-im-header {
++ min-height:56px; padding-block:6px;
++}
++@media(max-width:360px) {
++ body[data-ui-mode=art] #emoiPhoneView .ep-im-header { grid-template-columns:1fr minmax(0,1.2fr) 1fr; }
++}
++
++.ep-room-sheet[open] {
++ position:fixed; inset:auto 12px max(14px,env(safe-area-inset-bottom)); margin:auto;
++ width:min(calc(100% - 24px),490px); max-width:none; max-height:min(74dvh,580px); padding:17px; overflow:auto;
++ color:var(--ep-paper-ink); background:var(--ep-frosted-glass); border:1px solid var(--ep-glass-edge); border-radius:25px;
++ box-shadow:var(--ep-glass-light); backdrop-filter:blur(20px) saturate(116%);
++}
++.ep-room-sheet::backdrop { background:#23414e58; }
++.ep-room-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:13px; }
++.ep-room-sheet-head h2 { margin:0; font:500 clamp(20px,6vw,28px)/1.13 var(--ep-font-editorial); }
++.ep-room-sheet-head .ep-art-round { color:inherit; flex:none; }
++.ep-room-sheet-body { display:grid; gap:10px; }
++.ep-room-sheet-body .ep-space-status:empty { display:none; }
++.ep-pairing-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
++.ep-pairing-card {
++ display:grid; place-items:center; min-height:48px; aspect-ratio:1; border:1px solid var(--ep-glass-edge); border-radius:14px;
++ background:var(--ep-clear-glass); box-shadow:var(--ep-glass-light); color:#244d60;
++}
++.ep-pairing-card svg { width:24px; height:24px; visibility:hidden; }
++.ep-pairing-card[data-face-up] { background:linear-gradient(145deg,#f9ffffd6,#bfdde9a6); }
++.ep-pairing-card[data-face-up] svg { visibility:visible; }
++.ep-pairing-card:disabled { opacity:.72; }
++@media(max-width:350px) {
++ .ep-room-masthead { grid-template-columns:34px minmax(0,1fr) auto; gap:6px; }
++ .ep-room-masthead .ep-art-round { width:34px; height:34px; }
++ .ep-room-masthead h1 { font-size:23px; }
++ .ep-art-world .ep-world-display { padding-inline:9px; }
++ .ep-room-brief { gap:5px; }
++}
++body[data-ui-mode=art] :is(.ep-space-action,.ep-glass-button,.ep-art-round) {
++ border-color:var(--ep-glass-edge); box-shadow:var(--ep-glass-light);
++ backdrop-filter:blur(10px) saturate(112%);
++}
++body[data-ui-mode=art] :is(.ep-list-panel,.ep-space-card:not(.ep-room-scene),.ep-status-card,.ep-privacy-note) {
++ background:var(--ep-frosted-glass); color:var(--ep-paper-ink); border-color:var(--ep-glass-edge);
++ box-shadow:var(--ep-glass-light); backdrop-filter:var(--ep-glass-blur);
++}
++body[data-ui-mode=art] .ep-contact-screen .ep-list-panel { background:none; box-shadow:none; backdrop-filter:none; }
++body[data-ui-mode=art] .ep-art-story .ep-space-card { background:var(--ep-clear-glass); color:#faffff; }
++body[data-ui-mode=art] :is(#connectionDialog,#recordEditor,#checklistEditor,#duetDialog,#workspaceDialog:not([data-page=reading]))[open] {
++ background:var(--ep-frosted-glass); border-color:var(--ep-glass-edge); box-shadow:var(--ep-glass-light);
++ backdrop-filter:blur(21px) saturate(112%);
++}
++body[data-ui-mode=art] :is(#duetDialog,#workspaceDialog:not([data-page=reading])) :is(.sheet-head,.sheet-body,.sheet-foot) {
++ background:none;
++}
++body[data-ui-mode=art] :is(#workspaceDialog,#duetDialog) :is(.entry-card,.reading-book,.reading-detail,.reading-continue) {
++ background:var(--ep-clear-glass); border-color:var(--ep-glass-edge); box-shadow:var(--ep-glass-light);
++ backdrop-filter:var(--ep-glass-blur);
++}
++body[data-ui-mode=art] .ep-art-calendar-grid :is(.calendar-day.selected,.checklist-row,.calendar-checklist-count) {
++ border-color:var(--ep-glass-edge); box-shadow:var(--ep-glass-light);
++}
++
++body[data-ui-mode=art] .ep-art-calendar-grid .calendar-checklist-count {
++ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); text-align:center;
++}
++body[data-ui-mode=art][data-dark=true] {
++ --ep-frosted-glass:linear-gradient(145deg,#3d596bdc,#203645d1 84%);
++ --ep-paper-ink:#edf8fd;
++}
++
++/* Static wallpaper and flat glass cards for the four art landing pages. */
++body[data-ui-mode=art] .ep-art-flat-page {
++ --flat-ink:#f7ffff;
++ --flat-muted:#e7f4f8;
++ --flat-edge:#f3ffff86;
++ --flat-glass:linear-gradient(144deg,#e1f5fc49,#a7ccd52a 62%,#def3f544);
++ --flat-glass-active:linear-gradient(144deg,#f4fcff7a,#bedfe34d 68%,#e7fcff63);
++ --flat-light:inset 0 1px 2px #f5ffff78,inset 0 -1px 4px #ecffff37,0 7px 24px #264a6135;
++ --flat-wall-tint:linear-gradient(145deg,#32576a73,#658b995c 53%,#234b56a1);
++ font-family:var(--ep-font-editorial); color:var(--flat-ink);
++}
++.ep-flat-layout {
++ display:flex; flex:1; flex-direction:column; min-height:0; min-width:0;
++ position:relative; isolation:isolate;
++}
++.ep-flat-layout::before {
++ content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
++ background:var(--flat-wall-tint),var(--emoi-active-wallpaper,url('assets/emoi-white-lilies.webp')) center 52%/cover no-repeat;
++}
++.ep-flat-layout[data-light=dusk] {
++ --flat-wall-tint:linear-gradient(160deg,#4d60728f,#7c739278 61%,#31596b9e);
++}
++.ep-flat-layout[data-weather=rain]:not([data-light=night]) {
++ --flat-wall-tint:linear-gradient(145deg,#274e667e,#4c7a8a77 58%,#1742519c);
++}
++.ep-flat-layout[data-weather=snow]:not([data-light=night]) {
++ --flat-wall-tint:linear-gradient(145deg,#3e627e76,#a5c3db71 56%,#2b5a72a1);
++}
++.ep-flat-layout[data-light=night] {
++ --flat-wall-tint:linear-gradient(150deg,#182b49df,#324b63ae 65%,#152d40cc);
++ --flat-glass:linear-gradient(144deg,#d7edfb39,#5f889d40 72%,#a6d0dd46);
++ --flat-glass-active:linear-gradient(145deg,#dcedf877,#779aae87 76%);
++}
++.ep-flat-layout :is(.ep-editorial-head,.ep-editorial-scroll) {
++ width:min(100%,680px); flex-basis:auto;
++}
++.ep-flat-layout .ep-editorial-head {
++ flex:none; min-height:74px; align-items:center;
++ padding:max(17px,env(safe-area-inset-top)) clamp(15px,4.4vw,28px) 13px;
++}
++.ep-flat-layout .ep-editorial-title h1 { font-size:clamp(27px,8vw,43px); letter-spacing:.035em; }
++.ep-flat-layout .ep-flat-home-head .ep-editorial-title h1 {
++ font-size:clamp(31px,9vw,48px); letter-spacing:.14em; text-transform:uppercase;
++}
++.ep-flat-layout .ep-flat-content {
++ display:flex; flex:1; min-height:0; flex-direction:column; gap:14px;
++ padding:2px clamp(15px,4.4vw,28px) 18px;
++}
++.ep-flat-panel,.ep-flat-tile,.ep-flat-layout .ep-art-sky-button {
++ min-width:0; color:var(--flat-ink); border:1px solid var(--flat-edge); border-radius:23px;
++ text-shadow:0 1px 5px #1c455267; background:var(--flat-glass);
++ box-shadow:var(--flat-light); backdrop-filter:blur(13px) saturate(114%);
++}
++button.ep-flat-panel,button.ep-flat-tile,.ep-flat-layout .ep-art-sky-button { transition:background 160ms ease,border-color 160ms ease; }
++button.ep-flat-panel:is(:hover,:focus-visible),.ep-flat-tile:is(:hover,:focus-visible),
++.ep-flat-layout .ep-art-sky-button:is(:hover,:focus-visible) {
++ background:var(--flat-glass-active); border-color:#faffffe6;
++}
++.ep-flat-layout .ep-art-sky-button {
++ flex:none; min-height:36px; padding:5px 9px; border-radius:999px;
++ display:inline-flex; align-items:center; gap:5px; font:500 11px/1.2 system-ui,sans-serif;
++}
++.ep-flat-layout .ep-art-sky-button svg { display:block;width:16px;height:16px; }
++.ep-flat-overview {
++ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;
++ min-height:130px; padding:16px 19px; position:relative;
++ background:radial-gradient(ellipse at 102% 4%,#e7f9fb62,transparent 62%),var(--flat-glass);
++}
++.ep-flat-clock { display:grid; align-items:center; gap:4px; }
++.ep-flat-clock time { font:400 clamp(42px,13vw,70px)/.95 Georgia,serif; letter-spacing:-.035em; }
++.ep-flat-clock span { color:var(--flat-muted); font-size:12px; }
++.ep-flat-anniversary {
++ display:flex; align-items:center; gap:7px; min-height:40px; padding:6px 10px;
++ color:inherit; border-radius:999px; border:1px solid #efffff6b;
++ background:linear-gradient(150deg,#f9ffff46,#d8edf326); box-shadow:inset 0 1px 2px #fff7;
++}
++.ep-flat-anniversary svg { width:18px; height:18px; flex:none; }
++.ep-flat-anniversary strong { font-size:12px; font-weight:500; white-space:nowrap; }
++.ep-flat-note { padding:12px 15px; border-radius:19px; }
++.ep-flat-note small { font:500 11px/1.3 system-ui,sans-serif; color:var(--flat-muted); }
++.ep-flat-note p { margin:5px 0 0; line-height:1.55; white-space:pre-line; overflow-wrap:anywhere; }
++.ep-flat-quick,.ep-flat-grid { display:grid; gap:9px; }
++.ep-flat-quick { grid-template-columns:repeat(2,minmax(0,1fr)); }
++.ep-flat-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
++.ep-flat-tile {
++ display:flex; align-items:center; gap:8px; min-height:84px; text-align:left; padding:12px;
++}
++.ep-flat-tile .ep-flat-tile-copy { display:grid; gap:4px; min-width:0; }
++.ep-flat-tile strong { font-size:15px; font-weight:600; overflow-wrap:anywhere; }
++.ep-flat-tile small { color:var(--flat-muted); font:400 11px/1.28 system-ui,sans-serif; overflow-wrap:anywhere; }
++.ep-flat-glyph {
++ display:grid; place-items:center; flex:none; width:42px; height:42px; border-radius:13px;
++ border:1px solid #f0ffff86;
++ background:linear-gradient(142deg,#e7f7ff79,#b8dce737 55%,#e7f7ff65);
++ box-shadow:inset 0 1px 3px #faffffa1,inset 0 -1px 3px #e8fcff51,0 4px 11px #27485728;
++}
++.ep-flat-glyph svg { width:23px; height:23px; color:#fcffff; filter:drop-shadow(0 1px 3px #345d7180); }
++.ep-flat-quick .ep-flat-glyph { width:38px; height:38px; }
++.ep-flat-quick .ep-flat-tile:nth-child(2) .ep-flat-glyph { background:linear-gradient(142deg,#e1e3ff8f,#acb8e137 52%,#dceeff76); }
++.ep-flat-heading {
++ display:flex; align-items:center; gap:8px; margin:2px 0 9px 1px;
++ font:500 17px/1.25 var(--ep-font-editorial);
++ text-shadow:0 1px 5px #2047598c;
++}
++.ep-flat-heading::before {
++ content:''; width:3px; align-self:stretch; min-height:16px; border-radius:9px;
++ background:#d2f6f7; box-shadow:0 0 8px #caeff597;
++}
++.ep-art-home .ep-flat-grid .ep-flat-tile,.ep-art-play .ep-flat-grid .ep-flat-tile {
++ min-height:96px; padding:10px 6px; flex-direction:column; justify-content:center; text-align:center;
++}
++.ep-art-home .ep-flat-grid .ep-flat-tile:nth-child(3n + 2) .ep-flat-glyph,
++.ep-art-study .ep-flat-grid .ep-flat-tile:nth-child(3n) .ep-flat-glyph {
++ background:linear-gradient(142deg,#e6e3ff8f,#b5bedf4f 52%,#dfeeff76);
++}
++.ep-art-study .ep-flat-grid,.ep-art-world .ep-flat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
++.ep-art-study .ep-flat-grid .ep-flat-tile:last-child,.ep-art-world .ep-flat-grid .ep-flat-tile:last-child {
++ grid-column:1/-1; min-height:61px;
++}
++.ep-flat-feature {
++ width:100%; position:relative; isolation:isolate; min-height:157px;
++ display:flex; padding:21px; gap:13px; overflow:hidden;
++}
++.ep-flat-feature .ep-flat-glyph { width:47px; height:47px; }
++.ep-flat-feature .ep-flat-tile-copy strong { font:400 clamp(25px,8vw,42px)/1.12 var(--ep-font-editorial); }
++.ep-flat-feature .ep-flat-tile-copy small { margin-top:4px; }
++.ep-flat-feature::after {
++ content:''; position:absolute; z-index:-1; inset:0; pointer-events:none; opacity:.67;
++ background:var(--ep-flat-feature-image) right center/cover no-repeat;
++ mask-image:linear-gradient(90deg,transparent 24%,#000 94%);
++}
++.ep-flat-reading { --ep-flat-feature-image:url('assets/lily-water.webp'); }
++.ep-flat-garden { --ep-flat-feature-image:url('assets/water-light.webp'); }
++.ep-flat-weather {
++ position:relative; display:grid; justify-items:start; min-height:155px;
++ align-content:center; gap:5px; padding:17px 21px; text-align:left; overflow:hidden;
++ background:radial-gradient(ellipse at 97% 2%,#d7f3fb6b,transparent 62%),var(--flat-glass);
++}
++.ep-room-display-caption,.ep-world-weather-detail { color:var(--flat-muted); font:500 12px/1.3 system-ui,sans-serif; }
++.ep-room-display-caption { max-width:74%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
++.ep-world-degrees { font:400 clamp(22px,7vw,34px)/1.04 var(--ep-font-editorial); }
++.ep-world-degrees[data-temperature] { font:400 clamp(33px,11vw,54px)/1.04 Georgia,serif; }
++.ep-world-weather-detail { display:flex; flex-wrap:wrap; gap:3px 10px; }
++.ep-world-weather-detail span { white-space:nowrap; }
++.ep-world-weather-mark { position:absolute; right:9%; top:24%; opacity:.86; pointer-events:none; }
++.ep-world-weather-mark svg { width:clamp(30px,10vw,52px); height:clamp(30px,10vw,52px); }
++.ep-flat-brief {
++ display:flex; gap:8px; align-items:center; min-height:48px;
++ padding:9px 12px; border-radius:17px; text-align:left;
++}
++.ep-flat-brief svg { width:20px;height:20px;flex:none; }
++.ep-flat-brief strong { white-space:nowrap; font-size:14px; }
++.ep-flat-brief span { margin-inline-start:auto; color:var(--flat-muted); font:500 11px/1.3 system-ui,sans-serif; }
++.ep-flat-layout .ep-art-dock {
++ width:min(calc(100% - 28px),640px); background:var(--flat-glass); border-color:var(--flat-edge);
++ box-shadow:var(--flat-light);
++}
++.ep-flat-layout .ep-dock-tab[aria-current] {
++ background:linear-gradient(145deg,#f3ffff62,#b9dee754);
++ box-shadow:inset 0 1px 3px #f7ffff9c;
++}
++@media(max-width:350px) {
++ .ep-flat-layout .ep-art-sky-button { padding-inline:6px; font-size:10px; gap:3px; }
++ .ep-flat-overview { min-height:114px; padding:13px; }
++ .ep-flat-quick .ep-flat-tile { gap:6px; padding:9px 7px; }
++ .ep-flat-quick .ep-flat-glyph { width:32px; height:32px; }
++ .ep-flat-quick .ep-flat-glyph svg { width:19px; height:19px; }
++ .ep-flat-tile strong { font-size:14px; }
++ .ep-flat-tile small { font-size:10px; }
++ .ep-flat-grid .ep-flat-tile { padding:9px; }
++ .ep-art-home .ep-flat-grid .ep-flat-tile:first-child { padding-inline:6px; }
++}
++@media(prefers-reduced-motion:reduce) {
++ .ep-flat-layout :is(.ep-flat-panel,.ep-flat-tile,.ep-art-sky-button) { transition:none; }
++}
+ 
+ body[data-ui-mode=art] .ep-native-home { background:none; }
+ .ep-native-list { display:grid; gap:10px; }
+--- a/web/emoi-imessage.js
++++ b/web/emoi-imessage.js
+@@ -1274,6 +1274,7 @@
+  const info=document.createElement('span');info.className='ep-im-peer-info';
+  const title=document.createElement('strong');title.textContent=(item.name||'联系人')+' ›';
+  const activity=document.createElement('small');activity.className='ep-art-only ep-im-activity';
++ activity.toggleAttribute('data-local',!endpoint);
+  info.append(title,activity);person.append(avatar,info);
+  const {dialog:options,close:closeOptions}=dialogFor(item.name||'会话设置',{persistent:true});
+  const pin=button('置顶会话','pin',()=>{
+@@ -2031,6 +2032,7 @@
+   if(stickToBottom)body.scrollTop=body.scrollHeight;
+  });
+  observer?.observe(body);
++ observer?.observe(content);
+  const report=text=>{notice.textContent=text;notice.hidden=!text};
+  const updateSend=()=>{
+   const ready=Boolean(withoutEmoji(input.value).trim()||attachment);
+@@ -2452,9 +2454,13 @@
+  if(endpoint&&window.EmoiRelay?.enabled)void (focusMessage?locateMessage():refresh());
+  else{report('未连接会话服务器 · 消息保存在本机');hydrated=true}
+  updateSend();
+- const refreshPlaceholder=()=>{input.placeholder=document.body.dataset.uiMode==='art'?'说点什么…':'iMessage'};
+- refreshPlaceholder();
+- const modeObserver=new MutationObserver(()=>{if(isOpen())refreshPlaceholder();else modeObserver.disconnect()});
++ const applyMode=()=>{
++  const art=document.body.dataset.uiMode==='art';
++  title.textContent=(item.name||'联系人')+(art?'':' ›');
++  input.placeholder=art?'说点什么…':'iMessage';
++ };
++ applyMode();
++ const modeObserver=new MutationObserver(()=>{if(isOpen())applyMode();else modeObserver.disconnect()});
+  modeObserver.observe(document.body,{attributes:true,attributeFilter:['data-ui-mode']});
+  input.addEventListener('compositionstart',()=>{composing=true;inputRevision++;signalTyping();checkKeyboard()});
+  input.addEventListener('compositionend',()=>{
+--- a/web/emoi-phone.js
++++ b/web/emoi-phone.js
+@@ -12,6 +12,10 @@
+ const $=(s,r=document)=>r.querySelector(s);
+ const icoPaths={
+  phone:'<path d="M6.8 3.5 9.4 7l-1.8 2.4c1.2 2.6 3.1 4.5 5.7 5.7l2.4-1.8 3.5 2.6c.6.4.7 1.2.4 1.8l-1.1 1.9c-.3.5-.9.8-1.5.7C9.5 19.4 4.1 14 3.2 6.5c-.1-.6.2-1.2.7-1.5l1.1-1.1c.5-.5 1.4-.6 1.8-.4Z"/>',
++ device:'<rect x="6.5" y="2" width="11" height="20" rx="2"/><path d="M10 18.5h4"/>',
++ location:'<path d="M19 10c0 5-7 10.5-7 10.5S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
++ globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
++ game:'<path d="M7.4 7h9.2a3 3 0 0 1 2.9 2.3l1.4 5.2a2.3 2.3 0 0 1-3.8 2.2l-2.3-2H9.2l-2.3 2a2.3 2.3 0 0 1-3.8-2.2l1.4-5.2A3 3 0 0 1 7.4 7ZM7 11h4m-2-2v4m7.5-2h.1m2 1.7h.1"/>',
+  camera:'<rect x="3" y="6.5" width="12" height="11" rx="2"/><path d="m15 10 5-3v10l-5-3"/>',
+  mute:'<path d="M5 9v6h4l5 4V5L9 9Zm12 1 4 4m0-4-4 4"/>',
+  heart:'<path d="M20.8 8.6c0 4.3-8.8 9.6-8.8 9.6S3.2 12.9 3.2 8.6A4.5 4.5 0 0 1 12 7.1a4.5 4.5 0 0 1 8.8 1.5Z"/>',
+@@ -29,12 +33,15 @@
+   settings:'<path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3m-16-6 2.2 2.2m10.6 10.6 2.2 2.2m0-15-2.2 2.2M8.7 15.3l-2.2 2.2"/><circle cx="12" cy="12" r="4"/>',
+   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+   more:'<circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>',
++  snapshot:'<path d="M4 7h4l1.8-2h4.4L16 7h4a1 1 0 0 1 1 1v11H3V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3"/>',
+   photo:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.2" cy="8.5" r="1.4"/><path d="m3.5 17 5.4-5 3.4 3.2 3-3 5.2 5.2"/>',
+   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
+   back:'<path d="m15 18-6-6 6-6"/>',
+   plus:'<path d="M12 5v14M5 12h14"/>',
+   right:'<path d="m9 5 7 7-7 7"/>',
+   x:'<path d="M5 5l14 14M19 5 5 19"/>',
++  weatherRain:'<path d="M6 15a4 4 0 1 1 1.1-7.8 5.5 5.5 0 0 1 10.2 1.6A3.3 3.3 0 1 1 18 15H6m2 3-1 3m5-3-1 3m5-3-1 3"/>',
++  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/>',
+   moon:'<path d="M20 16a8 8 0 0 1-12-11A8 8 0 1 0 20 16Z"/>',
+   sparkle:'<path d="m12 2 2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7Z"/>',
+   bookcase:'<path d="M4 3v18m0-18h4v18H4zm7 2h4v16h-4zm7-2h3v18h-3z"/>',
+@@ -163,6 +170,7 @@
+ }
+ let mode=(()=>{try{return localStorage.getItem(MODE_KEY)==='art'?'art':'phone'}catch{return 'phone'}})();
+ let screen='home';
++let lastConversation=null;
+ let detail=null;
+ function save(key,data,notify=true){try{localStorage.setItem(key,JSON.stringify(data));return true}catch{if(notify)alert('本机存储空间不足，请清理浏览器空间后重试。');return false}}
+ function create(tag,className,text){
+@@ -435,10 +443,31 @@
+  const content=create('span','ep-list-copy');content.append(create('strong','',title),create('small','',subtitle));
+  b.append(ava,content);const arrow=create('span','ep-row-chevron');arrow.innerHTML=icon('right');b.append(arrow);b.addEventListener('click',handler);return b;
+ }
++function messageThreads(){
++ return [
++  ...contacts.map(p=>({id:p.id,name:p.name,kind:'contact',remoteId:remote.direct.get(p.id),open:()=>openContactConversation(p.id)})),
++  ...groups.map(g=>({id:g.id,name:g.name,kind:'group',remoteId:g.id,members:g.members.length,open:()=>openGroupConversation(g.id)}))
++ ].map(thread=>{
++  const saved=remote.latest.get(thread.remoteId);
++  const local=window.EmoiMessageApp?.latest(thread.kind,thread.id);
++  return {...thread,last:local && (!saved || local.created_at>=saved.created_at)?local:saved};
++ });
++}
++function openMessageLanding(){
++ if(mode==='art'){
++  const threads=messageThreads();
++  const last=threads.find(thread=>thread.id===lastConversation?.id&&thread.kind===lastConversation.kind);
++  if(last)return last.open();
++  const recent=threads.filter(thread=>thread.last?.created_at)
++   .sort((a,b)=>String(b.last.created_at).localeCompare(String(a.last.created_at)))[0];
++  if(recent)return recent.open();
++ }
++ openMessages();
++}
+ function messageNavigation(active){
+  const nav=create('nav','ep-message-nav');nav.setAttribute('aria-label','信息导航');
+  for(const [id,label,glyph,action] of [
+-  ['messages','信息','chat',openMessages],['contacts','联系人','contacts',openContacts],
++  ['messages','信息','chat',()=>screen==='imessage'?openMessages():openMessageLanding()],['contacts','联系人','contacts',openContacts],
+   ['moments','朋友圈','photo',openMoments],['settings','设置','settings',openMessageSettings]
+  ]){
+   const tab=actionButton(label,glyph,action,'ep-message-tab'+(id==='settings'&&active!=='settings'?' ep-message-settings-tab':''));
+@@ -617,7 +646,11 @@
+   form.hidden=!form.hidden;toggle.setAttribute('aria-expanded',String(!form.hidden));
+   if(!form.hidden)text.focus();
+  },'ep-messages-action');toggle.setAttribute('aria-expanded','false');
+- top.append(actionButton('返回桌面','back',openHome,'ep-messages-action'),create('strong','ep-art-only ep-message-title','朋友圈'),toggle);
++ const back=actionButton('返回桌面','back',openHome,'ep-messages-action');
++ const menu=actionButton('展开导航','menu',()=>openArtRail(),'ep-messages-action ep-art-only');
++ toggle.classList.add('ep-moment-compose');
++ const camera=create('span','ep-art-only ep-moment-camera');camera.innerHTML=icon('snapshot');toggle.append(camera);
++ top.append(back,menu,create('strong','ep-art-only ep-message-title','朋友圈'),toggle);
+  let posts=safeRead(MOMENTS_KEY), pendingId=null, localPhotos=[];
+  const previewURLs=new Set();
+  let albumPhotos=[];
+@@ -932,14 +965,7 @@
+  const heading=create('h1','','信息');
+  const search=create('input','ep-messages-search');search.type='search';search.placeholder='搜索';search.setAttribute('aria-label','搜索会话');
+  const rows=create('div','ep-message-threads');
+- const threads=[
+-  ...contacts.map(p=>({id:p.id,name:p.name,kind:'contact',remoteId:remote.direct.get(p.id),open:()=>openContactConversation(p.id)})),
+-  ...groups.map(g=>({id:g.id,name:g.name,kind:'group',remoteId:g.id,members:g.members.length,open:()=>openGroupConversation(g.id)}))
+- ].map(thread=>{
+-  const saved=remote.latest.get(thread.remoteId);
+-  const local=window.EmoiMessageApp?.latest(thread.kind,thread.id);
+-  return {...thread,last:local && (!saved || local.created_at>=saved.created_at)?local:saved};
+- });
++ const threads=messageThreads();
+  function renderThreads(){
+   const query=search.value.trim().toLowerCase();
+   const messageApp=window.EmoiMessageApp;
+@@ -1015,6 +1041,7 @@
+ function openContacts(){
+  setScreen('contacts');const root=view();root.className='ep-view ep-list-screen ep-contact-screen';
+  const top=header('联系人',openHome);
++ top.prepend(actionButton('展开导航','menu',()=>openArtRail(),'ep-art-only ep-header-button ep-contact-rail'));
+  top.lastElementChild.replaceWith(actionButton('添加联系人','plus',()=>openContactEditor(),'ep-art-only ep-header-button'),create('span','ep-header-spacer ep-phone-contact-spacer'));
+  root.append(top);
+  const content=create('div','ep-list-scroll');
+@@ -1041,12 +1068,22 @@
+  const search=create('input','ep-contact-search ep-messages-search');search.type='search';search.placeholder='搜索联系人';search.setAttribute('aria-label','搜索联系人');intro.append(search);
+  content.append(intro);window.EmoiAionsHome?.mount(content,'contacts');
+  const management=create('section','ep-art-only ep-contact-management');
+- const manage=create('details');const manageLabel=create('summary');manageLabel.append(create('strong','','AI 管理'),create('small','','角色档案 · 世界书 · 记忆'));manage.append(manageLabel);
+- manage.append(listItem('new-contact','添加角色','','plus',()=>openContactEditor()),listItem('import-contact','导入角色档案','','bookcase',()=>file.click()),listItem('worldbooks','世界书','','reading',openWorldbooks));
+- const groupManager=create('details');const groupLabel=create('summary');groupLabel.append(create('strong','','群聊管理'),create('small','','成员与名称'));groupManager.append(groupLabel);
++ const managementSection=(label,summary,glyph)=>{
++  const block=create('details');
++  const toggle=create('summary');
++  const mark=create('span','ep-contact-mark');mark.innerHTML=icon(glyph);
++  const copy=create('span','ep-contact-summary');
++  copy.append(create('strong','',label),create('small','',summary));
++  toggle.append(mark,copy);block.append(toggle);return block;
++ };
++ const manage=managementSection('AI 管理','角色档案 · 世界书 · 共享记忆','sparkle');
++ manage.append(listItem('new-contact','添加角色','','plus',()=>openContactEditor()),listItem('import-contact','导入角色档案','','bookcase',()=>file.click()),listItem('worldbooks','世界书','','reading',openWorldbooks),listItem('shared-memory','OB 共享记忆','','memory',()=>openOb()));
++ const groupManager=managementSection('群聊管理','成员与会话','chat');
+  for(const group of groups)groupManager.append(listItem(group.id,group.name,group.members.length+' 位成员','chat',()=>openGroupDetail(group.id)));
+  groupManager.append(listItem('new-group','创建群聊','','plus',()=>{if(contacts.length>=2)openGroupEditor();else alert('创建群聊需要至少两位联系人。')}));
+  management.append(manage);content.append(management);
++ const label=create('h2','ep-art-only ep-contact-roster-label','我的 AI');
++ content.append(label);
+  const list=create('div','ep-list-panel');
+  if(!contacts.length)list.append(create('p','ep-inline-empty','尚未添加联系人。姓名、头像与个人档案都由你决定。'));
+  for(const p of contacts){
+@@ -1070,11 +1107,13 @@
+ }
+ function openContactConversation(id,draft='',storyId='',focusMessage='',pendingAttachment=null){
+  const p=contacts.find(x=>x.id===id);if(!p){openMessages();return}
++ lastConversation={kind:'contact',id};
+  setScreen('imessage');const root=view();
+  window.EmoiMessageApp?.open(root,{kind:'contact',item:p,conversationId:remote.direct.get(p.id)||p.conversation_id||'',goBack:openMessages,manage:()=>openContactDetail(id),jump:target=>openContactConversation(id,'','',target),draft,storyId,focusMessage,pendingAttachment,nav:messageNavigation('messages'),openRail:()=>openArtRail(p),changeMode:toggleMode});
+ }
+ function openGroupConversation(id,focusMessage='',pendingAttachment=null){
+  const g=groups.find(x=>x.id===id);if(!g){openMessages();return}
++ lastConversation={kind:'group',id};
+  setScreen('imessage');const root=view();
+  const members=(g.members||[]).map(id=>contacts.find(x=>x.id===id)).filter(Boolean);
+  window.EmoiMessageApp?.open(root,{kind:'group',item:g,members,conversationId:g.remote?g.id:'',goBack:openMessages,manage:()=>openGroupDetail(id),jump:target=>openGroupConversation(id,target),focusMessage,pendingAttachment,nav:messageNavigation('messages'),openRail:()=>openArtRail(g),changeMode:toggleMode});
+@@ -1469,7 +1508,7 @@
+  window.EmoiApp?.openPage(name,options);
+ }
+ function openApp(id,options){
+- if(id==='chat')return openMessages();
++ if(id==='chat')return openMessageLanding();
+  if(id==='home')return openHome();
+  if(id==='contacts')return openContacts();
+  if(id==='settings')return openSettings();
+--- a/web/emoi-spaces.js
++++ b/web/emoi-spaces.js
+@@ -1,23 +1,61 @@
+ /* Shared navigation and living spaces. Mode only changes presentation. */
+ (() => {
+ 'use strict';
+-const destinations=[
+- ['chat','Message','聊天 · 朋友圈','chat'],
+- ['study','书房','共读 · 日记 · 番外','bookcase'],
+- ['room','Room','角色的私人空间','room'],
+- ['repo','仓库','MCP · 插件','bookcase'],
+- ['calendar','日历','日程 · 提醒事项','calendar'],
+- ['world','My World','天气 · 设备 · 健康','activity'],
+- ['health','健康','记录 · 历史 · 授权摘要','activity'],
+- ['taobao','逛淘宝','商品搜索 · 收藏','apps'],
+- ['xiaohongshu','小红书','笔记搜索 · 收藏','reading'],
+- ['fund','奥罗丝财团','持仓记录 · 历史净值','calendar'],
+- ['settings','设置','连接 · 外观','settings'],
+- ['image-studio','画图室','生图 · 参考图 · 作品','photo'],
+- ['qq-groups','QQ 群聊','外部 QQ 账号与授权群聊','chat'],
+- ['guest-visits','好友串门','会客室留言板','chat'],
+- ['play','娱乐室','音乐 · 涂鸦 · 论坛','apps'],
++const homeDestinations=[
++ {id:'chat',label:'Message',icon:'chat',hint:'聊天与朋友圈'},
++ {id:'room',label:'Room',icon:'heart',hint:'联系人的私人空间'},
++ {id:'study',label:'书房',icon:'reading'},
++ {id:'world',label:'My World',icon:'globe'},
++ {id:'health',label:'健康',icon:'activity',hint:'记录 · 历史 · 授权摘要'},
++ {id:'taobao',label:'逛淘宝',icon:'apps',hint:'商品搜索 · 收藏'},
++ {id:'xiaohongshu',label:'小红书',icon:'reading',hint:'笔记搜索 · 收藏'},
++ {id:'fund',label:'奥罗丝财团',icon:'calendar',hint:'持仓记录 · 历史净值'},
++ {id:'play',label:'娱乐室',icon:'game'},
++ {id:'calendar',label:'日历',icon:'calendar'},
++ {id:'repo',label:'仓库',icon:'bookcase'},
++ {id:'settings',label:'设置',icon:'settings'},
++ {id:'image-studio',label:'画图室',icon:'photo'},
++ {id:'qq-groups',label:'QQ 群聊',icon:'chat'},
++ {id:'guest-visits',label:'好友串门',icon:'chat'},
+ ];
++const studyDestinations=[
++ {id:'reading',label:'共读',hint:'书架与批注',icon:'reading'},
++ {id:'story',label:'共创小说',hint:'IF 线番外',icon:'journal',open:u=>u.openSpace('story')},
++ {id:'cinema',label:'观影',hint:'共看影院',icon:'cinema'},
++ {id:'theater',label:'小剧场',hint:'角色卡与独立剧场',icon:'chat'},
++ {id:'journal',label:'日记',hint:'我的本子和 AI 日记',icon:'journal'},
++ {id:'date_scene',label:'约会剧场',hint:'大纲、赴约、约会纪念',icon:'heart'},
++ {id:'english_pack',label:'英语角',hint:'和联系人一起练习',icon:'reading'},
++ {id:'duet',label:'双人日记',hint:'各自写下再一起打开',icon:'heart',open:()=>document.querySelector('#openDuet')?.click()},
++ {id:'anniversary',label:'纪念日倒计时',hint:'与日历共用重要日子',icon:'calendar',open:u=>u.openSpace('anniversary')},
++];
++const worldPlaces='emoi-world-weather-place-v1';
++const forumUrl='https://galatea.game/';
++const worldDock=[
++ ['home','首页','room'],['health','健康','heart'],['checkin','查岗','location'],
++ ['calendar','日常','calendar'],['devices','设备','device'],
++];
++const playDock=[
++ ['home','首页','room'],['forum','论坛','chat'],['games','游戏','game'],
++ ['cinema','影视','cinema'],['repo','扩展','apps'],
++];
++const personalObjects=[
++ {id:'checkin',label:'查岗信息',icon:'location'},
++ {id:'health',label:'健康系统',icon:'heart'},
++ {id:'journal',label:'日记本',icon:'journal'},
++ {id:'albums',label:'相册',icon:'photo'},
++ {id:'devices',label:'我的设备',icon:'device'},
++];
++const entertainmentObjects=[
++ {id:'games',label:'游戏',icon:'game',hint:'翻牌配对'},
++ {id:'cinema',label:'影视',icon:'cinema',hint:'共看影院'},
++ {id:'repo',label:'扩展',icon:'apps',hint:'仓库与收藏'},
++];
++const worldLinks=[['wish','许愿池','记下想做的事','heart'],['gift','爱的印记','保存留给彼此的礼物','photo'],['wallet','虚拟钱包','点数余额与往来','heart'],
++   ['ingredient','小厨房','食材库存和菜谱','room'],['trip','旅行','行程与日历','calendar'],
++   ['family','家庭动态','共同生活的记录','journal'],['mood','我的心情','记录与回看','heart'],['memo','私密备忘','记事、搜索与完成归档','journal'],['guestbook','会客室','邀请朋友留消息','chat']];
++const playLinks=[['track','音乐站','曲目库与播放器','activity'],['doodle','涂鸦板','绘画与回忆墙','compose'],
++   ['tabletop','游戏桌','吹牛骰子、德州扑克与骰子冒险','apps'],['pet','家里小宠','喂食与照顾','heart']];
+ const styles=[['lilies','白百合'],['rain','雨窗'],['canopy','绿荫'],['cherry','暮樱']];
+ const app=()=>window.EmoiApp;
+ const msPerDay=86400000;
+@@ -68,45 +106,194 @@
+  void app().loadWorkspaceRecords().then(update).catch(()=>{});
+  return link;
+ }
+-function home(root,u){
+- root.className='ep-view ep-art-home';
+- const scene=u.create('div','ep-art-home-scroll');
+- const top=u.create('header','ep-art-home-top');
+- top.append(u.create('h1','','Émoi'),u.actionButton('首页设置','settings',u.openSettings,'ep-art-round'));
+- const clock=u.create('div','ep-art-clock');
+- const date=u.create('span','');date.textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
+- const time=u.create('time','');time.setAttribute('data-ep-clock','');
+- clock.append(date,time);
+- const pair=u.create('div','ep-art-pair');
+- const together=action(u,'设置在一起的日期',()=>u.openSpace('anniversary'));
+- together.classList.add('ep-art-together');
+- const note=u.create('div','ep-art-note');
+- pair.append(together,note);
+- const grid=u.create('nav','ep-art-launcher');grid.setAttribute('aria-label','Émoi 应用');
+- for(const [id,label,hint,glyph] of destinations){
+-  const btn=u.create('button','ep-art-app');btn.type='button';btn.dataset.artApp=id;btn.onclick=()=>u.openApp(id);
+-  const icon=u.create('span','ep-art-app-icon');icon.innerHTML=u.icon(glyph);
+-  const copy=u.create('span','ep-art-app-copy');copy.append(u.create('strong','',label),u.create('small','',hint));btn.append(icon,copy);grid.append(btn);
++const skyOptions=[['auto','自动'],['sun','晴天'],['rain','雨天'],['snow','下雪'],['night','夜晚']];
++const skyPreferenceKey='emoi-art-sky-v1';
++const weatherFreshness=15*60*1000;
++let roomWeather=null, roomWeatherRequest=null;
++function skyPreferences(){
++ try{
++  const saved=JSON.parse(localStorage.getItem(skyPreferenceKey));
++  return {mode:skyOptions.some(([mode])=>mode===saved?.mode)?saved.mode:'auto',localWeather:saved?.localWeather===true};
++ }catch{return {mode:'auto',localWeather:false}}
++}
++function roomSky(mode,weather,now=new Date()){
++ if(mode!=='auto')return {light:mode==='night'?'night':'day',weather:['rain','snow'].includes(mode)?mode:'sun'};
++ if(!weather){
++  const hour=now.getHours();
++  return {light:hour<6||hour>=19?'night':hour>=17?'dusk':'day',weather:'sun'};
++ }
++ const code=weather.weather_code;
++ let condition='sun';
++ if((code>=71&&code<=77)||(code>=85&&code<=86))condition='snow';
++ else if(code>=51)condition='rain';
++ else if(code>=2)condition='cloud';
++ return {light:weather.is_day===0?'night':'day',weather:condition};
++}
++function browserPosition(){
++ return new Promise((resolve,reject)=>{
++  if(!navigator.geolocation){reject(new Error('当前浏览器无法定位'));return}
++  navigator.geolocation.getCurrentPosition(({coords})=>resolve(coords),()=>reject(new Error('无法获取当前位置')),
++   {timeout:8000,maximumAge:weatherFreshness});
++ });
++}
++async function getForecast({latitude,longitude}){
++ const value=await weatherRequest('https://api.open-meteo.com/v1/forecast',{
++  latitude,longitude,current:'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day',timezone:'auto'
++ });
++ if(!Number.isFinite(value.current?.weather_code)||![0,1].includes(value.current.is_day))throw new Error('天气数据暂未返回。');
++ return value.current;
++}
++function currentRoomWeather(){
++ if(roomWeather&&Date.now()-roomWeather.fetchedAt<weatherFreshness)return Promise.resolve(roomWeather.current);
++ if(roomWeatherRequest)return roomWeatherRequest;
++ roomWeatherRequest=browserPosition().then(async ({latitude,longitude})=>{
++  const current=await getForecast({latitude:latitude.toFixed(2),longitude:longitude.toFixed(2)});
++  roomWeather={current,fetchedAt:Date.now()};return current;
++ }).finally(()=>{roomWeatherRequest=null});
++ return roomWeatherRequest;
++}
++function mountRoomSky(scene,u){
++ const pref=skyPreferences();
++ const dialog=u.create('dialog','ep-art-sky-dialog');
++ dialog.setAttribute('aria-label','界面氛围');
++ const title=u.create('header','ep-art-sky-heading');
++ const choice=u.create('div','ep-art-sky-choices');
++ choice.setAttribute('role','group');choice.setAttribute('aria-label','窗外模式');
++ const location=u.create('div','ep-art-sky-location');
++ const status=u.create('p','ep-art-sky-status');status.setAttribute('role','status');
++ const control=u.actionButton('界面氛围','sun',()=>dialog.showModal(),'ep-art-sky-button');
++ const weatherIcon=u.create('span');
++ const buttonLabel=u.create('span');control.replaceChildren(weatherIcon,buttonLabel);
++ const locationToggle=action(u,'',()=>void toggleLocation());
++ const source=external(u,'Open-Meteo','https://open-meteo.com/');
++ title.append(u.create('h2','','界面氛围'),u.actionButton('关闭氛围设置','x',()=>dialog.close(),'ep-art-round'));
++ location.append(status,locationToggle,source);dialog.append(title,choice,location);scene.append(dialog);
++ let current=roomWeather&&Date.now()-roomWeather.fetchedAt<weatherFreshness?roomWeather.current:null;
++ let locating=false, attemptedAt=0, failed=false;
++ const settings=skyOptions.map(([mode,label])=>{
++  const button=action(u,label,()=>{
++   pref.mode=mode;save();paint();void refresh();
++  });
++  choice.append(button);return [mode,button];
++ });
++ function save(){
++  try{localStorage.setItem(skyPreferenceKey,JSON.stringify(pref))}catch{}
+  }
+- scene.append(top,clock,pair,moodButton(u),grid);root.append(scene);u.updateClock();
++ function paint(){
++  const local=Boolean(pref.localWeather&&current);
++  const {light,weather}=roomSky(pref.mode,local?current:null);
++  scene.dataset.light=light;scene.dataset.weather=weather;
++  scene.dispatchEvent(new CustomEvent('emoi-room-weather',{detail:local?current:null}));
++  const label=weather==='rain'?'雨天':weather==='snow'?'雪天':light==='night'?'夜晚':weather==='cloud'?'多云':light==='dusk'?'黄昏':'晴天';
++  buttonLabel.textContent=pref.mode==='auto'?'自动 · '+label:label;
++  weatherIcon.innerHTML=u.icon(weather==='rain'?'weatherRain':light==='night'?'moon':weather==='snow'?'sparkle':'sun');
++  for(const [mode,button] of settings)button.setAttribute('aria-pressed',String(mode===pref.mode));
++  location.hidden=pref.mode!=='auto';
++  locationToggle.textContent=pref.localWeather?'关闭当地天气':'使用当地天气';
++  locationToggle.disabled=locating;
++  status.textContent=locating?'正在读取当地天气…':failed?'当地天气暂不可用，当前按设备时间变化。':
++   local?'跟随当地天气和昼夜变化。':'按设备时间变化。开启当地天气后会读取所在地区的天气。';
++ }
++ async function refresh(explicit=false){
++  if(pref.mode!=='auto'||!pref.localWeather||locating)return;
++  if(!explicit){
++   const permission=await navigator.permissions?.query({name:'geolocation'}).catch(()=>null);
++   if(permission?.state!=='granted'||Date.now()-attemptedAt<weatherFreshness)return;
++  }
++  if(!scene.isConnected||pref.mode!=='auto'||!pref.localWeather||locating)return;
++  attemptedAt=Date.now();locating=true;paint();
++  try{
++   const weather=await currentRoomWeather();
++   if(scene.isConnected){current=weather;failed=false}
++  }catch{
++   if(scene.isConnected){current=null;failed=true}
++  }finally{
++   if(scene.isConnected){locating=false;paint()}
++  }
++ }
++ async function toggleLocation(){
++  pref.localWeather=!pref.localWeather;failed=false;
++  if(!pref.localWeather){current=null;roomWeather=null}
++  save();paint();
++  if(pref.localWeather)await refresh(true);
++ }
++ const followTime=()=>{
++  if(!scene.isConnected){clearInterval(timer);document.removeEventListener('visibilitychange',followTime);return}
++  if(!document.hidden){paint();void refresh()}
++ };
++ const timer=setInterval(followTime,30000);
++ document.addEventListener('visibilitychange',followTime);
++ paint();
++ queueMicrotask(()=>{
++  if(!scene.isConnected){followTime();return}
++  const observer=new MutationObserver(()=>{
++   if(scene.isConnected)return;
++   observer.disconnect();followTime();
++  });
++  observer.observe(scene.parentNode,{childList:true});
++  void refresh();
++ });
++ return control;
++}
++function glassPage(root,u,page,title,run=id=>u.openApp(id),dockItems){
++ root.className='ep-view ep-editorial-page ep-art-flat-page ep-art-'+page;
++ const layout=u.create('div','ep-flat-layout');
++ const atmosphere=mountRoomSky(layout,u);
++ const header=window.EmoiArtPages.title(u,title,page==='home'?null:u.openHome,atmosphere);
++ const content=u.create('div','ep-editorial-scroll ep-flat-content');
++ layout.append(header,content,window.EmoiArtPages.nav(u,page,id=>{if(id!==page)run(id)},dockItems));
++ root.append(layout);
++ return {layout,content,header};
++}
++function flatButton(u,{id,label,icon,hint},run){
++ const button=u.create('button','ep-flat-tile');button.type='button';button.dataset.artApp=id;
++ button.setAttribute('aria-label',label);button.onclick=run;
++ const glyph=u.create('span','ep-flat-glyph');glyph.innerHTML=u.icon(icon);
++ const copy=u.create('span','ep-flat-tile-copy');copy.append(u.create('strong','',label));
++ if(hint)copy.append(u.create('small','',hint));
++ button.append(glyph,copy);
++ return button;
++}
++function flatTiles(u,host,items,run,heading){
++ const card=u.create('section','ep-flat-section');
++ if(heading)card.append(u.create('h2','ep-flat-heading',heading));
++ const grid=u.create('div','ep-flat-grid');
++ const buttons=new Map();
++ for(const item of items){
++  const button=flatButton(u,item,()=>run(item.id));grid.append(button);buttons.set(item.id,button);
++ }
++ card.append(grid);host.append(card);return buttons;
++}
++function home(root,u){
++ const {content,header}=glassPage(root,u,'home','Émoi');
++ header.classList.add('ep-flat-home-head');
++ const overview=u.create('section','ep-flat-panel ep-flat-overview');
++ const clock=u.create('div','ep-flat-clock');
++ const date=u.create('span','',new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}));
++ const time=u.create('time');time.setAttribute('data-ep-clock','');clock.append(time,date);
++ const together=u.actionButton('纪念日','heart',()=>u.openSpace('anniversary'),'ep-flat-anniversary');
++ const count=u.create('strong','','添加纪念日');together.append(count);
++ overview.append(clock,together);content.append(overview);
++ const note=u.create('aside','ep-flat-panel ep-flat-note');note.hidden=true;content.append(note);
++ const quick=u.create('div','ep-flat-quick');
++ for(const card of homeDestinations.slice(0,2))quick.append(flatButton(u,card,()=>u.openApp(card.id)));
++ content.append(quick,moodButton(u));
++ flatTiles(u,content,homeDestinations.slice(2),u.openApp,'空间');
++ u.updateClock();
+  function showDate(rows){
+   const saved=rows.find(row=>row.kind==='event'&&row.data?.emoi_start);
+   const elapsed=todayNumber()-Date.parse(saved?.data.date)/msPerDay;
+-  if(Number.isFinite(elapsed)&&elapsed>=0)together.textContent='在一起 '+elapsed+' 天';
++  count.textContent=Number.isFinite(elapsed)&&elapsed>=0?'在一起 '+elapsed+' 天':'添加纪念日';
+  }
+  function showNote(people){
+-  note.replaceChildren();
+-  const ready=people.filter(person=>person.profile?.room_note).sort((a,b)=>(b.profile.room_note_at||'').localeCompare(a.profile.room_note_at||''));
+-  if(ready.length){
+-   const person=ready[0];
+-   note.append(u.create('small','',person.name+' 留下的话'),u.create('p','',person.profile.room_note));
+-  }else{
+-   note.append(u.create('small','','留给你的一句话'),action(u,'去 Message',u.openMessages));
+-  }
++  const [person]=people.filter(item=>item.profile?.room_note)
++   .sort((a,b)=>(b.profile.room_note_at||'').localeCompare(a.profile.room_note_at||''));
++  note.hidden=!person;
++  if(person)note.replaceChildren(u.create('small','',person.name+' 留下的话'),u.create('p','',person.profile.room_note));
+  }
+  showDate(app().workspaceRecords());showNote(u.contacts());
+- void app().loadWorkspaceRecords().then(rows=>{if(scene.isConnected)showDate(rows)}).catch(()=>{});
+- void u.refreshContacts().then(people=>{if(scene.isConnected)showNote(people)}).catch(()=>{});
++ void app().loadWorkspaceRecords().then(rows=>{if(content.isConnected)showDate(rows)}).catch(()=>{});
++ void u.refreshContacts().then(people=>{if(content.isConnected)showNote(people)}).catch(()=>{});
+ }
+ function rail(u,person){
+  if(document.querySelector('.ep-art-rail[open]'))return;
+@@ -119,15 +306,24 @@
+  else avatar.innerHTML=u.icon('contacts');
+  const identity=u.create('div');identity.append(u.create('h2','',who?.name||'Message'));
+  top.append(avatar,identity,u.actionButton('关闭导航','x',()=>dialog.close(),'ep-art-round'));dialog.append(top);
++ const contact=person?.id&&u.contacts().find(item=>item.id===person.id);
+  const rows=[
+-  [['moments','朋友圈','photo',u.openMoments]],
+-  [['chat','会话','chat',u.openMessages],['contacts','联系人 · AI 管理','contacts',u.openContacts],['room','Room','heart',()=>u.openSpace('room',person?.id&&u.contacts().some(item=>item.id===person.id)?person.id:undefined)]],
+-  [['study','书房','reading',()=>u.openSpace('study')],['story','共创小说','journal',()=>u.openSpace('story')],['albums','相册','photo',()=>u.openApp('albums')]],
+-  [['home','首页','room',u.openHome],['settings','消息设置','settings',u.openMessageSettings]],
++  ['', [['moments','朋友圈','photo',u.openMoments]]],
++  ['会话与联系人',[
++   ['chat','会话列表','chat',u.openMessages],['contacts','联系人','contacts',u.openContacts],
++   ['room','Room','heart',()=>u.openSpace('room',contact?.id)],
++   ['memory','共享记忆','memory',()=>u.openOb(contact)],
++  ]],
++  ['共同收藏',[
++   ['albums','相册','photo',()=>u.openApp('albums')],['study','书房','reading',()=>u.openSpace('study')],
++   ['story','共创小说','journal',()=>u.openSpace('story')],
++  ]],
++  ['', [['home','首页','room',u.openHome],['settings','消息设置','settings',u.openMessageSettings]]],
+  ];
+- for(const group of rows){
+-  const part=u.create('div','ep-art-rail-group');
+-  for(const [id,label,icon,go] of group)part.append(u.listItem(id,label,'',icon,()=>{dialog.close();go()}));
++ for(const [label,group] of rows){
++  const part=u.create(label?'details':'div','ep-art-rail-group');
++  if(label)part.append(u.create('summary','',label));
++  for(const [id,text,icon,go] of group)part.append(u.listItem(id,text,'',icon,()=>{dialog.close();go()}));
+   dialog.append(part);
+  }
+  const dark=action(u,'夜间模式',()=>dark.setAttribute('aria-pressed',String(app().toggleDark())));
+@@ -137,28 +333,25 @@
+  dialog.addEventListener('click',event=>{if(event.target===dialog&&event.clientX>dialog.getBoundingClientRect().right)dialog.close()});
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+ }
+-function study(u,host){
+- const entries=[
+-  ['reading','共读','书架与批注','reading'],['story','共创小说','IF 线番外','journal',()=>u.openSpace('story')],
+-  ['cinema','观影','共看影院','cinema'],['theater','小剧场','角色卡与独立剧场','chat'],['journal','日记','我的本子和 AI 日记','journal'],
+-  ['date_scene','约会剧场','大纲、赴约、约会纪念','heart'],['english_pack','英语角','和联系人一起练习','reading'],
+-  ['duet','双人日记','各自写下再一起打开','journal',()=>document.querySelector('#openDuet')?.click()],
+-  ['anniversary','纪念日倒计时','与日历共用重要日子','calendar',()=>u.openSpace('anniversary')],
+- ];
+- if(!u.isArt()){shelter(u,host,entries);return}
+- const cover=u.create('button','ep-study-cover');cover.type='button';cover.onclick=()=>u.openApp('reading');
+- cover.append(u.create('span','','共读书架'),u.create('small','','打开书架'));
+- host.append(cover);const shelves=u.create('div','ep-study-shelves');host.append(shelves);
+- shelter(u,shelves,entries);
+- function setCount(rows){
++function study(root,u){
++ const run=id=>{
++  const item=studyDestinations.find(destination=>destination.id===id);
++  if(item?.open)item.open(u);else u.openApp(id);
++ };
++ const {content}=glassPage(root,u,'study','书房',run);
++ const feature=flatButton(u,{id:'reading',label:'共读',icon:'reading',hint:'书架与批注'},()=>run('reading'));
++ feature.classList.add('ep-flat-feature','ep-flat-reading');content.append(feature);
++ const tiles=studyDestinations.slice(1).map(item=>item.id==='duet'?{...item,hint:'各自写 · 一起读'}:item);
++ const counts=flatTiles(u,content,tiles,run,'阅读与记录');
++ function setCounts(rows){
+   const books=rows.filter(row=>row.kind==='book');
+-  const stories=rows.filter(row=>row.kind==='journal'&&row.data?.emoi_story);
+-  for(const [key,count] of [['reading',books.length],['story',stories.length]]){
+-   const hint=shelves.querySelector('[data-entry='+key+'] small');
+-   if(hint&&count)hint.textContent=key==='reading'?count+' 本书':count+' 篇番外';
+-  }
++  const storyCount=rows.filter(row=>row.kind==='journal'&&row.data?.emoi_story).length;
++  const readHint=feature.querySelector('small'),storyHint=counts.get('story').querySelector('small');
++  if(books.length)readHint.textContent=books.length+' 本书 · 书架与批注';
++  if(storyCount)storyHint.textContent=storyCount+' 篇番外';
+  }
+- setCount(app().workspaceRecords());void app().loadWorkspaceRecords().then(rows=>{if(host.isConnected)setCount(rows)}).catch(()=>{});
++ setCounts(app().workspaceRecords());
++ void app().loadWorkspaceRecords().then(rows=>{if(content.isConnected)setCounts(rows)}).catch(()=>{});
+ }
+ function anniversary(u,host){
+  const card=section(u,host,'在一起的第一天');
+@@ -630,83 +823,245 @@
+  return response.json();
+ }
+ function world(u,host){
+- const weather=section(u,host,'天气');
+- let forecastTicket=0;
+- const cityForm=u.create('form','ep-space-form');
+- const city=field(u,cityForm,'城市',u.create('input'));city.placeholder='例如 Shanghai 或 上海';city.required=true;city.maxLength=80;
+- const search=submit(u,'查找城市');cityForm.append(search);weather.append(cityForm);
+- const matches=u.create('div','ep-space-links');weather.append(matches);const result=status(u,weather);
+- weather.append(external(u,'天气数据 · Open-Meteo','https://open-meteo.com/'));
+- async function forecast(location){
+-  const ticket=++forecastTicket;
++ weatherForm(u,section(u,host,'天气'));
++ window.EmoiReality?.open(u,host);
++ healthForm(u,section(u,host,'健康系统'));
++}
++function roomSheet(scene,u,label){
++ const dialog=u.create('dialog','ep-room-sheet');
++ dialog.setAttribute('aria-label',label);
++ const head=u.create('header','ep-room-sheet-head');
++ head.append(u.create('h2','',label),u.actionButton('关闭'+label,'x',()=>dialog.close(),'ep-art-round'));
++ const body=u.create('div','ep-room-sheet-body');dialog.append(head,body);scene.append(dialog);
++ return {dialog,body,open:()=>dialog.showModal()};
++}
++function worldWeatherPlace(){
++ try{
++  const place=JSON.parse(localStorage.getItem(worldPlaces));
++  if(typeof place?.name==='string'&&Number.isFinite(place.latitude)&&Number.isFinite(place.longitude))return place;
++ }catch{}
++ return null;
++}
++let savedForecast=null;
++async function cityForecast(place){
++ const key=place.latitude+':'+place.longitude;
++ if(savedForecast?.key===key&&Date.now()-savedForecast.at<weatherFreshness)return savedForecast.report;
++ const report=await getForecast(place);
++ savedForecast={key,report,at:Date.now()};
++ return report;
++}
++function weatherForm(u,host,onReport=()=>{},onUseLocal){
++ const form=u.create('form','ep-space-form');
++ const city=field(u,form,'城市',u.create('input'));city.placeholder='例如上海';city.required=true;city.maxLength=80;
++ const search=submit(u,'查找城市');form.append(search);
++ const matches=u.create('div','ep-space-links');
++ const result=u.create('p','ep-space-status');result.setAttribute('role','status');
++ host.append(form,matches,result,external(u,'天气数据 · Open-Meteo','https://open-meteo.com/'));
++ if(onUseLocal)host.append(action(u,'跟随当地天气',()=>{
++  generation++;searchGeneration++;
++  try{localStorage.removeItem(worldPlaces)}catch{}
++  matches.replaceChildren();result.textContent='已切回当地天气';onUseLocal();
++ }));
++ let generation=0, searchGeneration=0;
++ function render(place,report){
++  result.textContent=[place.name,weatherText(report.weather_code),Number.isFinite(report.temperature_2m)?report.temperature_2m+' °C':''].filter(Boolean).join(' · ');
++  onReport(place.name,report);
++ }
++ async function forecast(place){
++  const job=++generation;
+   result.textContent='正在读取天气…';
+   try{
+-   const value=await weatherRequest('https://api.open-meteo.com/v1/forecast',{latitude:location.latitude,longitude:location.longitude,
+-    current:'temperature_2m,weather_code',timezone:'auto'});
+-   if(!Number.isFinite(value.current?.temperature_2m)||!Number.isFinite(value.current.weather_code))throw new Error('天气数据暂未返回。');
+-   if(ticket===forecastTicket)result.textContent=location.name+' · '+weatherText(value.current.weather_code)+' · '+value.current.temperature_2m+' °C';
+-  }catch(error){if(ticket===forecastTicket)result.textContent=error.message}
+- }
+- bind(cityForm,search,result,async()=>{
+-  ++forecastTicket;matches.replaceChildren();result.textContent='正在搜索…';
++   const report=await cityForecast(place);
++   if(job!==generation||!host.isConnected)return;
++   if(!Number.isFinite(report.temperature_2m))throw new Error('天气数据暂未返回。');
++   try{localStorage.setItem(worldPlaces,JSON.stringify(place))}catch{}
++   matches.replaceChildren();render(place,report);
++  }catch(error){if(job===generation)result.textContent=error.message}
++ }
++ bind(form,search,result,async()=>{
++  const job=++searchGeneration;generation++;
++  matches.replaceChildren();result.textContent='正在搜索…';
+   const found=await weatherRequest('https://geocoding-api.open-meteo.com/v1/search',{name:city.value.trim(),count:'5',language:'zh',format:'json'});
++  if(job!==searchGeneration)return;
+   const rows=found.results||[];result.textContent=rows.length?'请选择城市。':'没有找到这个城市。';
+-  for(const loc of rows)matches.append(action(u,[loc.name,loc.admin1,loc.country].filter(Boolean).join(' · '),()=>void forecast(loc)));
+- });
+- const locate=action(u,'使用大致位置查天气',()=>{
+-  if(!navigator.geolocation){result.textContent='当前浏览器不支持定位。';return}
+-  const ticket=++forecastTicket;
+-  locate.disabled=true;result.textContent='正在读取一次定位…';
+-  navigator.geolocation.getCurrentPosition(({coords})=>{
+-   locate.disabled=false;
+-   if(ticket!==forecastTicket||!weather.isConnected)return;
+-   void forecast({name:'附近天气',latitude:Number(coords.latitude.toFixed(2)),longitude:Number(coords.longitude.toFixed(2))});
+-  },()=>{
+-   locate.disabled=false;
+-   if(ticket===forecastTicket)result.textContent='定位未成功，可按城市查询。';
+-  },{enableHighAccuracy:false,maximumAge:60000,timeout:8000});
++  for(const row of rows){
++   const place={name:row.name,latitude:row.latitude,longitude:row.longitude};
++   const label=[row.name,row.admin1,row.country].filter((value,i,values)=>value&&values.indexOf(value)===i).join(' · ');
++   matches.append(action(u,label,()=>void forecast(place)));
++  }
+  });
+- weather.append(locate,u.create('p','ep-reality-hint','点击后向 Open-Meteo 发送约一公里精度的坐标查询天气。'));
+- window.EmoiReality?.open(u,host);
+- const health=section(u,host,'健康系统');
+- health.append(action(u,'健康记录',()=>u.openApp('health')));
++ const saved=worldWeatherPlace();
++ if(saved){
++  city.value=saved.name;
++  queueMicrotask(()=>{if(host.isConnected)void forecast(saved)});
++ }
++}
++function healthForm(u,host,beforeOpen=()=>{}){
++ host.append(action(u,'健康记录',()=>{beforeOpen();u.openApp('health')}));
+  const form=u.create('form','ep-space-form');
+  const url=field(u,form,'已有健康看板网址',u.create('input'));url.type='url';url.placeholder='https://';url.maxLength=1000;
+  const key='emoi-health-dashboard-v1';
+  function safeUrl(value){try{const parsed=new URL(value);return parsed.protocol==='https:'&&!parsed.username&&!parsed.password?parsed.href:''}catch{return ''}}
+  try{url.value=safeUrl(localStorage.getItem(key))}catch{}
+- const saved=submit(u,'保存网址');form.append(saved);health.append(form);
+- const resultHealth=status(u,health);
++ const saved=submit(u,'保存网址');form.append(saved);host.append(form);
++ const result=u.create('p','ep-space-status');result.setAttribute('role','status');host.append(result);
+  let link;
+- function show(){link?.remove();const href=safeUrl(url.value);if(href){link=external(u,'打开健康看板',href);health.insertBefore(link,form)}}
+- bind(form,saved,resultHealth,async()=>{
++ function show(){link?.remove();const href=safeUrl(url.value);if(href){link=external(u,'打开健康看板',href);host.insertBefore(link,form)}}
++ bind(form,saved,result,async()=>{
+   if(url.value&&!safeUrl(url.value))throw new Error('请输入有效的 HTTPS 网址。');
+-  localStorage.setItem(key,safeUrl(url.value));show();resultHealth.textContent='已保存';
++  localStorage.setItem(key,safeUrl(url.value));show();result.textContent='已保存';
+  });
+  show();
+ }
++function roomCalendarBrief(scene,u){
++ const brief=u.actionButton('今日小结','checklist',()=>u.openApp('calendar'),'ep-flat-panel ep-flat-brief');
++ const label=u.create('strong','','今日小结'), count=u.create('span');
++ brief.append(label,count);scene.append(brief);
++ function paint(rows){
++  const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
++  const items=rows.filter(row=>row.kind==='todo'&&window.EmoiChecklist?.matchesDay(row,day));
++  const done=items.filter(row=>row.data?.done).length;
++  count.textContent=items.length?done+' 已完成 · '+(items.length-done)+' 待完成':'今天还没有事项';
++ }
++ paint(app().workspaceRecords());
++ void app().loadWorkspaceRecords().then(rows=>{if(scene.isConnected)paint(rows)}).catch(()=>{});
++}
++function personalRoom(root,u){
++ const commands={};
++ const run=id=>{if(commands[id])commands[id]();else u.openApp(id)};
++ const {layout:scene,content}=glassPage(root,u,'world','My World',run,worldDock);
++ const forecast=roomSheet(scene,u,'天气'),health=roomSheet(scene,u,'健康系统');
++ const checkin=roomSheet(scene,u,'查岗信息'),devices=roomSheet(scene,u,'我的设备');
++ Object.assign(commands,{weather:forecast.open,health:health.open,checkin:checkin.open,devices:devices.open});
++ const display=flatButton(u,{id:'weather',label:'天气',icon:'sun'},forecast.open);
++ display.className='ep-flat-panel ep-flat-weather';content.append(display);
++ const head=u.create('span','ep-room-display-caption'),temperature=u.create('strong','ep-world-degrees');
++ const detail=u.create('span','ep-world-weather-detail'), mark=u.create('span','ep-world-weather-mark');
++ display.replaceChildren(head,temperature,detail,mark);
++ let manual=Boolean(worldWeatherPlace()), local=null;
++ function showWeather(name,report){
++  head.textContent=name||'天气';
++  temperature.textContent=Number.isFinite(report?.temperature_2m)?Math.round(report.temperature_2m)+'°':'选择城市';
++  temperature.toggleAttribute('data-temperature',Number.isFinite(report?.temperature_2m));
++  const readings=report?[
++   weatherText(report.weather_code),
++   Number.isFinite(report.apparent_temperature)?'体感 '+Math.round(report.apparent_temperature)+'°':null,
++   Number.isFinite(report.relative_humidity_2m)?'湿度 '+report.relative_humidity_2m+'%':null,
++  ].filter(Boolean):[];
++  detail.replaceChildren(...readings.map(text=>u.create('span','',text)));
++  const sky=roomSky('auto',report);
++  mark.innerHTML=u.icon(sky.weather==='rain'?'weatherRain':sky.weather==='snow'?'sparkle':sky.light==='night'?'moon':'sun');
++ }
++ function useLocal(){
++  manual=false;
++  showWeather(local?'当前位置':'',local);
++ }
++ scene.addEventListener('emoi-room-weather',event=>{
++  local=event.detail;
++  if(!manual)useLocal();
++ });
++ if(skyPreferences().localWeather&&roomWeather&&Date.now()-roomWeather.fetchedAt<weatherFreshness)local=roomWeather.current;
++ if(manual)showWeather(worldWeatherPlace().name,null);else useLocal();
++ weatherForm(u,forecast.body,(name,report)=>{manual=true;showWeather(name,report)},useLocal);
++ healthForm(u,health.body,()=>health.dialog.close());
++ const timestamp=u.create('p','ep-space-status');
++ const whereabouts=u.create('p','ep-space-status');whereabouts.setAttribute('role','status');
++ const locate=action(u,'查看当前位置',async()=>{
++  locate.disabled=true;whereabouts.textContent='正在读取位置…';
++  try{
++   const {latitude,longitude}=await browserPosition();
++   if(checkin.dialog.open)whereabouts.textContent='约 '+latitude.toFixed(2)+'°, '+longitude.toFixed(2)+'°';
++  }catch(error){if(checkin.dialog.open)whereabouts.textContent=error.message}
++  finally{locate.disabled=false}
++ });
++ checkin.body.append(timestamp,locate,whereabouts);
++ checkin.dialog.addEventListener('close',()=>{whereabouts.textContent=''});
++ commands.checkin=()=>{timestamp.textContent='本机时间 '+new Date().toLocaleString('zh-CN');checkin.open()};
++ const connection=u.create('p','ep-space-status');
++ devices.body.append(connection,action(u,'通知设置',()=>{devices.dialog.close();u.openMessageSettings()}),
++  action(u,'本机备份与导入',()=>{devices.dialog.close();u.openConnection('#exportDeviceButton')}));
++ commands.devices=()=>{
++  const notice=typeof Notification==='undefined'?'浏览器不支持通知':({granted:'已允许通知',denied:'已关闭通知',default:'通知尚未授权'})[Notification.permission];
++  connection.textContent=(navigator.onLine?'此设备在线':'此设备离线')+' · '+notice;
++  devices.open();
++ };
++ roomCalendarBrief(content,u);
++ flatTiles(u,content,personalObjects,run,'生活记录');
++ flatTiles(u,content,worldLinks.map(([id,label,hint,icon])=>({id,label,hint,icon})),run,'共同生活');
++ window.EmoiReality?.open(u,devices.body);
++}
++function pairingGame(u,host,dialog){
++ const symbols=[['moon','月亮'],['sun','太阳'],['heart','爱心'],['sparkle','星星'],['reading','书'],['room','小屋']];
++ const grid=u.create('div','ep-pairing-grid');grid.setAttribute('role','group');grid.setAttribute('aria-label','翻牌');
++ const progress=u.create('p','ep-space-status');progress.setAttribute('role','status');
++ let cards=[],open=[],matched=0,resetTimer;
++ function reset(){
++  clearTimeout(resetTimer);open=[];matched=0;
++  cards=[...symbols,...symbols];
++  for(let i=cards.length-1;i>0;i--){
++   const j=Math.floor(Math.random()*(i+1));[cards[i],cards[j]]=[cards[j],cards[i]];
++  }
++  grid.replaceChildren();
++  cards.forEach(([glyph,name],i)=>{
++   const label='第 '+(i+1)+' 张牌';
++   const tile=u.actionButton(label,glyph,()=>{
++    if(open.length===2||tile.hasAttribute('data-face-up'))return;
++    tile.setAttribute('data-face-up','');tile.setAttribute('aria-label',name);
++    open.push({glyph,tile,label});
++    if(open.length!==2)return;
++    if(open[0].glyph===open[1].glyph){
++     for(const card of open)card.tile.disabled=true;
++     open=[];matched++;
++     progress.textContent=matched===symbols.length?'全部配对成功':matched+' / '+symbols.length+' 对';
++    }else{
++     resetTimer=setTimeout(()=>{
++      for(const card of open){card.tile.removeAttribute('data-face-up');card.tile.setAttribute('aria-label',card.label)}
++      open=[];
++     },680);
++    }
++   },'ep-pairing-card');
++   grid.append(tile);
++  });
++  progress.textContent='翻开两张牌，找出相同的图案。';
++ }
++ host.append(progress,grid,action(u,'重新开始',reset));dialog.addEventListener('close',reset);reset();
++}
++function entertainmentRoom(root,u){
++ const commands={};
++ const run=id=>{if(commands[id])commands[id]();else u.openApp(id)};
++ const {layout,content}=glassPage(root,u,'play','娱乐室',run,playDock);
++ const forum=roomSheet(layout,u,'Galatea’s Garden'), games=roomSheet(layout,u,'翻牌配对');
++ Object.assign(commands,{forum:forum.open,games:games.open});
++ forum.body.append(external(u,'进入 Galatea’s Garden 论坛',forumUrl));
++ pairingGame(u,games.body,games.dialog);
++ const feature=flatButton(u,{id:'forum',label:'Garden',icon:'chat',hint:'进入论坛'},forum.open);
++ feature.setAttribute('aria-label','进入 Garden 论坛');
++ feature.classList.add('ep-flat-feature','ep-flat-garden');content.append(feature);
++ const activities=playLinks.map(([id,label,hint,icon])=>({id,label,hint,icon}));
++ flatTiles(u,content,[...entertainmentObjects,...activities],run,'娱乐与收藏');
++}
+ function open(root,name,u,id){
++ if(name==='study'&&u.isArt())return study(root,u);
++ if(name==='world'&&u.isArt())return personalRoom(root,u);
++ if(name==='play'&&u.isArt())return entertainmentRoom(root,u);
+  const titles={study:'书房',room:'Room',world:'My World',play:'娱乐室',story:'共创小说',anniversary:'纪念日倒计时'};
+  const back=name==='room'&&id?()=>u.openSpace('room'):['story','anniversary'].includes(name)?()=>u.openSpace('study'):u.openHome;
+- const art=u.isArt()&&['study','story'].includes(name);
++ const art=u.isArt()&&name==='story';
+  if(art)root.classList.add('ep-editorial-page','ep-art-'+name);
+  root.append(art?window.EmoiArtPages.title(u,titles[name],back):u.header(titles[name],back));
+  const host=u.create('div','ep-list-scroll ep-space-body');root.append(host);
+  if(art)root.append(window.EmoiArtPages.nav(u,name));
+- if(name==='study')study(u,host);
++ if(name==='study')shelter(u,host,studyDestinations.map(({id,label,hint,icon,open})=>[id,label,hint,id==='duet'?'journal':icon,open&&(()=>open(u))]));
+  if(name==='story')stories(u,host,id);
+  if(name==='anniversary')anniversary(u,host);
+  if(name==='room')room(u,host,id);
+  if(name==='world'){
+-  shelter(u,host,[['wish','许愿池','记下想做的事','heart'],['gift','爱的印记','保存留给彼此的礼物','photo'],['wallet','虚拟钱包','点数余额与往来','heart'],
+-   ['ingredient','小厨房','食材库存和菜谱','room'],['trip','旅行','行程与日历','calendar'],
+-   ['family','家庭动态','共同生活的记录','journal'],['mood','我的心情','记录与回看','heart'],['memo','私密备忘','记事、搜索与完成归档','journal'],['guestbook','会客室','邀请朋友留消息','chat']]);
++  shelter(u,host,worldLinks);
+   world(u,host);
+  }
+  if(name==='play'){
+-  shelter(u,host,[['track','音乐站','曲目库与播放器','activity'],['doodle','涂鸦板','绘画与回忆墙','compose'],
+-   ['tabletop','游戏桌','吹牛骰子、德州扑克与骰子冒险','apps'],['pet','家里小宠','喂食与照顾','heart']]);
+-  section(u,host,'论坛').append(external(u,'打开 Galatea’s Garden','https://galatea.game/'));
++  shelter(u,host,playLinks);
++  section(u,host,'论坛').append(external(u,'打开 Galatea’s Garden',forumUrl));
+  }
+ }
+ window.EmoiSpaces={home,rail,open,moodButton,saveStoryFile,storyFromActivity};
+--- a/web/sw.js
++++ b/web/sw.js
+@@ -2,7 +2,7 @@
+    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
+    old shell (the precached index.html won't refresh until the SW reinstalls). */
+ const AI_NAME = "Émoi";
+-const CACHE = "emoi-v96.1-integration";
++const CACHE = "emoi-v96.1-integration-glass";
+ const scopedPrefix = "emoi-v";
+ const PRECACHE = [
+   "./index.html", "./legacy-storage.js", "./styles.css", "./polish.css", "./emoi-archive-glass.css", "./emoi-phone.css", "./emoi-liquid.css", "./emoi-imessage.css", "./emoi-crystal.css", "./emoi-responsive.css", "./emoi-clear-home.css", "./emoi-beauty.css", "./assets/emoi-white-lilies.webp", "./assets/cherry-dusk.webp", "./assets/rain-glass.webp", "./assets/green-canopy.webp", "./emoi-wallpapers.js", "./emoi-phone.js", "./emoi-albums.js", "./emoi-avatars.js", "./emoi-chat-tools.js", "./emoi-imessage.js", "./emoi-whisper-device.js", "./emoi-optics.js", "./assets/emoi-wallpaper-1.webp", "./assets/emoi-wallpaper-2.webp", "./assets/emoi-wallpaper-3.webp", "./assets/emoi-phone-aura.svg", "./assets/emoi-archive-botanical.svg", "./assets/emoi-archive-nocturne.svg", "./connection.css", "./app.js", "./reading.js", "./emoi-reading-together.js", "./reading.css", "./checklist.js", "./checklist.css", "./cinema.js", "./cinema.css", "./relay-client.js", "./emoi-device-backup.js", "./model-connections.js", "./emoi-contact-media.js", "./emoi-worldbooks.js", "./emoi-capabilities.js", "./emoi-qq.js", "./emoi-image-studio.js", "./emoi-guest-visits.js", "./rich-text.js", "./memory.js", "./native-memory.js", "./ombre-memory.js", "./continuity.js", "./wren-room.js", "./wren-room.css", "./xinchao-room.js", "./xinchao-room.css", "./living-context.js", "./living-context.css",

@@ -21,6 +21,27 @@ async function request(path,opts={}){
  }finally{clearTimeout(timer);opts.signal?.removeEventListener('abort',abort)}
 }
 const json=(path,method,body)=>request(path,{method,body:JSON.stringify(body)});
+async function replyEvents(path,receive,signal){
+ if(preview||!secret)return;
+ const response=await fetch(apiUrl(path),{
+  headers:{Authorization:'Bearer '+secret,Accept:'text/event-stream'},signal,cache:'no-store'
+ });
+ if(!response.ok||!response.body||!response.headers.get('content-type')?.includes('text/event-stream'))return;
+ const reader=response.body.getReader(), decoder=new TextDecoder();
+ let buffer='';
+ try{
+  while(!signal.aborted){
+   const {done,value}=await reader.read();
+   if(done)return;
+   buffer+=decoder.decode(value,{stream:true});
+   let end;
+   while((end=buffer.indexOf('\n\n'))>=0){
+    const event=buffer.slice(0,end);buffer=buffer.slice(end+2);
+    if(event.startsWith('data: '))receive(JSON.parse(event.slice(6)));
+   }
+  }
+ }finally{void reader.cancel().catch(()=>{});reader.releaseLock()}
+}
 function db(){return Promise.resolve(window.EmoiLegacyStorageReady).then(()=>new Promise((resolve,reject)=>{const r=indexedDB.open('emoi-cloud-cache',1);r.onupgradeneeded=()=>r.result.createObjectStore('rooms');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)}))}
 async function cache(room,rows,limit=100){try{const d=await db(),tx=d.transaction('rooms','readwrite');tx.objectStore('rooms').put(rows.slice(-limit),owner+':'+room);tx.oncomplete=()=>d.close()}catch{}}
 async function cached(room){try{const d=await db();return await new Promise(resolve=>{const r=d.transaction('rooms').objectStore('rooms').get(owner+':'+room);r.onsuccess=()=>{resolve(r.result||[]);d.close()};r.onerror=()=>{resolve([]);d.close()}})}catch{return []}}
@@ -122,6 +143,7 @@ async function settings(){
  emit('settings-open',{});
  const dialog=$('#connectionDialog');$('#relayBase').value=config.base;$('#relaySecret').value='';$('#rememberConnection').checked=!!config.remember;if(!dialog.open)dialog.showModal();
  void window.EmoiModelConnections?.open();
+ void window.EmoiContactMedia?.open();
  if(preview){$('#settingsStatus').textContent='当前为私人界面预览。模型、通知、MiniMax / ElevenLabs 朗读和 MCP 需部署正式服务后连接；请勿在这里填写密钥。生活页的本机保存可以实际使用。';document.querySelectorAll('#connectionForm input,#connectionForm button,#agent-gpt input,#agent-gpt textarea,#agent-gpt button:not([data-plan-open]),#agent-claude input,#agent-claude textarea,#agent-claude button:not([data-plan-open]),#mcpForm input,#mcpForm button,#contextForm input,#contextForm select,#contextForm button,#speechForm input,#speechForm button').forEach(e=>e.disabled=true);return}
  if(!secret)return;
  try{await speechSettings()}catch(e){$('#speechConfigStatus').textContent=e.message}
@@ -155,20 +177,55 @@ function wire(){
  $('#mcpForm').onsubmit=async e=>{e.preventDefault();const f=e.target;try{const auth=f.elements.authorization.value.trim();await json('/app/loop/mcp','POST',{name:f.elements.serverName.value,transport:'http',url:f.elements.url.value,headers:auth?{Authorization:auth}:{},enabled:true});f.elements.authorization.value='';await toolStatus();toast('工具服务器已保存')}catch(e){toast(e.message)}};
  $('#notificationButton').onclick=()=>notify().catch(e=>toast(e.message));
  $('#pushTestButton').onclick=()=>json('/app/push_test','POST',{}).then(()=>toast('已发起通知测试，请检查实际送达')).catch(e=>toast(e.message));
+ $('#exportDeviceButton').onclick=async event=>{
+  const button=event.currentTarget;button.disabled=true;toast('正在打包本机数据…');
+  try{
+   const data=await window.EmoiDeviceBackup.snapshot();
+   const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+   const link=document.createElement('a');link.href=url;link.download='Emoi-device-'+new Date().toISOString().slice(0,10)+'.json';link.click();
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(error){toast('本机备份失败：'+error.message)}
+  finally{button.disabled=false}
+ };
  $('#exportButton').onclick=async()=>{try{const data=secret?await request('/emoi/export'):{format:'emoi-local-v04',data:window.EmoiApp.snapshot()};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Emoi-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){toast(e.message)}};
- $('#importFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(file.size>20*1024*1024){toast('请选择 20 MB 内的 JSON 备份');return}
- try{const body=JSON.parse(await file.text());if(!confirm('导入会追加聊天与记忆，不覆盖现有数据。示例记忆会跳过。继续？'))return;
+ $('#importFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
+ try{const body=JSON.parse(await file.text());
+ if(body.format==='emoi-device-v1'){
+  if(!confirm('本机备份将覆盖同名设置和记录。建议在新设备恢复，或先导出当前设备。继续？'))return;
+  await window.EmoiDeviceBackup.restore(body);location.reload();return;
+ }
+ if(file.size>20*1024*1024)throw Error('旧版备份最多 20 MB');
+ if(!confirm('导入会追加聊天与记忆，不覆盖现有数据。示例记忆会跳过。继续？'))return;
  if(secret){const r=await json('/emoi/import','POST',body);toast(r.duplicate?'这份备份已导入':`已导入 ${r.messages} 条消息、${r.memories} 条记忆`);await connect()}else await window.EmoiApp.importData(body);
  }catch(e){toast('导入失败：'+e.message)}};
  window.addEventListener('online',()=>{if(secret)realtime();sync()});document.addEventListener('visibilitychange',()=>{if(document.hidden){stream?.close();stream=null}else{if(secret)realtime();sync()}});
  navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='backfill')sync()});
  if(!preview&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('离线缓存暂不可用，在线聊天不受影响'));
 }
-window.EmoiRelay={get enabled(){return !!secret},get base(){return config.base},request,json,load,memories,media,tts,settings,connect,wire,pending,keepPending,clearPending,workspace,
+window.EmoiRelay={get enabled(){return !!secret},get base(){return config.base},request,json,replyEvents,load,memories,media,tts,notify,settings,connect,wire,pending,keepPending,clearPending,workspace,
  cinemaUrl(path){if(!secret||!/^\/api\/media\/[a-f0-9]{24}\/(?:stream|subtitles\/[a-z0-9-]+)$/.test(path))throw Error('影院资源地址不正确');return apiUrl('/emoi/cinema'+path)+'?token='+encodeURIComponent(secret)},
  select(room){activeRoom=room;if(secret)load(room).catch(e=>toast(e.message))},
  send(room,text,attachments,nonce){return json(`/emoi/rooms/${room}/send`,'POST',{text,attachments,nonce})},
- async upload(file){return request('/app/upload?name='+encodeURIComponent(file.name),{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}})},
+ async upload(file,onProgress){
+  const path='/app/upload?name='+encodeURIComponent(file.name);
+  const type=file.type||'application/octet-stream';
+  if(!onProgress)return request(path,{method:'POST',body:file,headers:{'Content-Type':type}});
+  if(preview||!secret)throw new Error('请先连接 Émoi 服务器');
+  return new Promise((resolve,reject)=>{
+   const xhr=new XMLHttpRequest();
+   xhr.open('POST',apiUrl(path));xhr.timeout=120000;xhr.responseType='json';
+   xhr.setRequestHeader('Authorization','Bearer '+secret);
+   xhr.setRequestHeader('Content-Type',type);
+   xhr.upload.onprogress=event=>{if(event.lengthComputable)onProgress(event.loaded/event.total)};
+   xhr.onload=()=>{
+    if(xhr.status>=200&&xhr.status<300&&typeof xhr.response?.url==='string')resolve(xhr.response);
+    else reject(new Error(typeof xhr.response?.detail==='string'?xhr.response.detail:'上传失败 HTTP '+xhr.status));
+   };
+   xhr.ontimeout=()=>reject(new Error('上传超时'));
+   xhr.onerror=()=>reject(new Error('上传连接中断'));
+   xhr.send(file);
+  });
+ },
  stop(id){return json('/emoi/runs/'+encodeURIComponent(id)+'/stop','POST',{})}
 };
 })();
