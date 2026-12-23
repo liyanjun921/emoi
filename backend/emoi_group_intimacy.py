@@ -1,4 +1,8 @@
-"""Room-local card selection for the existing three-person Message flow."""
+"""Room-scoped Message scenes. Keep SQLite as the only session store."""
+if __package__:
+    from .vendor.aionshome import intimacy_skill as native
+else:
+    from vendor.aionshome import intimacy_skill as native
 import json
 import random
 from uuid import uuid4
@@ -57,11 +61,11 @@ def init(db):
         db.execute("ALTER TABLE emoi_group_scene_state ADD COLUMN pending_card TEXT")
     if "card_detail" not in fields:
         db.execute("ALTER TABLE emoi_group_scene_state ADD COLUMN card_detail TEXT")
-    active = db.execute("""SELECT conversation_id,round_id,card FROM emoi_group_scene_state
+    active = db.execute("""SELECT conversation_id,round_id,card,card_detail FROM emoi_group_scene_state
         WHERE round_id IS NOT NULL AND card IS NOT NULL""").fetchall()
     db.executemany("""INSERT OR IGNORE INTO emoi_group_scene_rounds(round_id,conversation_id,card)
-        VALUES(?,?,?)""", ((round_id, cid, json.dumps(base_card(card), ensure_ascii=False))
-                          for cid, round_id, card in active))
+        VALUES(?,?,?)""", ((round_id, cid, detail or json.dumps(base_card(card), ensure_ascii=False))
+                          for cid, round_id, card, detail in active))
 
 
 def base_card(index):
@@ -84,6 +88,18 @@ def public(value, *, preview=False):
     if preview and card is not None:
         result["card"] = value["detail"] or base_card(card)
     return result
+
+
+def native_draw(db, cid, mode):
+    rows = db.execute("""SELECT card FROM emoi_group_scene_rounds
+        WHERE conversation_id=? ORDER BY rowid DESC LIMIT 5""", (cid,))
+    recent = [json.loads(row[0]).get("native") for row in rows]
+    card = native._generate_card(mode, [c for c in reversed(recent) if c])
+    return {"index": -1, "detail": {
+        "native": card, "activity": card["category"], "setting": card["location"],
+        "direction": "、".join(card["subtypes"]), "detail": "、".join(card["psychology"]),
+        "turn_style": card["group_dynamic"] or "",
+    }}
 
 
 def choose(row):
@@ -109,10 +125,10 @@ def activate(db, cid, row, chosen):
                   VALUES(?,?,?)""", (round_id, cid, detail))
     db.execute("""UPDATE emoi_group_scene_state SET round_id=?,card=?,recent_cards=?,card_detail=?,
                   pending_card=NULL,revision=revision+1 WHERE conversation_id=?""",
-               (round_id, index, json.dumps([*recent,index][-5:]), detail, cid))
+               (round_id, index, json.dumps(recent if index == -1 else [*recent,index][-5:]), detail, cid))
 
 
-def change(db, cid, action, *, defer=False):
+def change(db, cid, action, *, defer=False, native_mode=None):
     db.execute("INSERT OR IGNORE INTO emoi_group_scene_state(conversation_id) VALUES(?)", (cid,))
     row = db.execute("SELECT * FROM emoi_group_scene_state WHERE conversation_id=?", (cid,)).fetchone()
     if action == "draw":
@@ -121,7 +137,7 @@ def change(db, cid, action, *, defer=False):
         if row["pending_card"] and not defer:
             activate(db, cid, row, json.loads(row["pending_card"]))
         elif not row["pending_card"]:
-            chosen = choose(row)
+            chosen = native_draw(db, cid, native_mode) if native_mode else choose(row)
             if defer:
                 db.execute("""UPDATE emoi_group_scene_state SET pending_card=?,revision=revision+1
                               WHERE conversation_id=?""", (json.dumps(chosen, ensure_ascii=False), cid))
@@ -151,10 +167,14 @@ def history(db, cid):
     return [{**dict(row), "card":json.loads(row["card"])} for row in rows]
 
 
-def prompt(value, participants):
+def prompt(value, participants, *, seen=False):
     if not value["round_id"]:
         return ""
     card = value["detail"] or base_card(value["card"])
+    if "native" in card:
+        original = card["native"]
+        render = native._anchor_prompt if seen else native._full_card_prompt
+        return render(original, original["mode"], actor_names=tuple(participants))
     extras = " ".join(card.get(field, "") for field in ("detail", "turn_style")).strip()
     return (f"亲密玩法 · {card['activity']}\n场景：{card['setting']}\n互动：{card['direction']} {extras}\n"
             f"成员：{'、'.join(participants)}和用户。角色保持自己的设定，按对话自然接话。"

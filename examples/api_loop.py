@@ -2906,15 +2906,15 @@ async def generate_contact_reply(body, sink=None, reset=None):
     notes = str(body.get("notes") or "")[:5000]
     prompt = (f"你是这场聊天中的{name}。按以下角色档案自然回复。"
               "只写你自己的下一条消息，不代替其他人发言。\n" + notes)
+    scene = body.get("group_scene")
+    if isinstance(scene, str) and scene:
+        prompt += "\n\n当前会话玩法卡：\n" + scene[:4000]
     group = body.get("group")
     if isinstance(group, dict):
         members = ", ".join(str(member)[:60] for member in group.get("members", [])[:20])
         prompt += ("\n这是群聊【" + str(group.get("title", ""))[:80] + "】，成员有：" + members +
                    "。你可以接用户的话，也可以回应别的成员、补充新话题或和她们自然互动。"
                    "只说自己的话，不复述上一条，不必每人轮流应答。无需开口时只写 [skip]。")
-        scene = body.get("group_scene")
-        if isinstance(scene, str) and scene:
-            prompt += "\n\n本群当前玩法卡：\n" + scene[:1800]
         if group.get("discussion") is True:
             prompt += ("\n这是限轮讨论，接续最近一位成员的观点并提供新的内容。"
                        "话题已经说完、没有新观点或用户要求结束时，输出 [skip]。")

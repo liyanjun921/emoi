@@ -121,6 +121,7 @@ def check(browser, server, width):
             if method=="PUT":
                 body=route.request.post_data_json
                 assert body["revision"]==state["revision"]
+                if body['action']=='draw': assert body['deck']=='aionshome'
                 action=body["action"]
                 state.update(state={"draw":"active","enable":"armed","exit":"off"}[action],
                              enabled=action!="exit",revision=state["revision"]+1,
@@ -241,6 +242,7 @@ def check(browser, server, width):
     page.get_by_role("button",name="亲密玩法",exact=True).click()
     dialog=page.get_by_role("dialog",name="亲密玩法")
     dialog.get_by_role("button",name="开启玩法").click()
+    dialog.get_by_label('选择玩法卡池').select_option('aionshome')
     dialog.get_by_role("button",name="抽取本轮玩法").click()
     dialog.get_by_role("button",name="预览本轮玩法").click()
     expect(dialog.get_by_text("偏爱线索",exact=True)).to_be_visible()
@@ -341,10 +343,11 @@ def check_offline_assets(browser, server):
     page.goto(f"http://127.0.0.1:{server.server_port}/")
     page.wait_for_function("Boolean(navigator.serviceWorker.controller)", timeout=15000)
     cached = page.evaluate("""async () => {
-        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v96.1-'));
+        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v97-'));
         const assets = await (await caches.open(cache)).keys();
         return assets.map(request => new URL(request.url).pathname + new URL(request.url).search);
     }""")
+    assert {'/emoi-phone.js?v=97','/emoi-imessage.js?v=97'} <= set(cached), cached
     assert {"/emoi-qq.js?v=95", "/emoi-capabilities.js?v=95", "/emoi-home-activities.js?v=95", "/emoi-family.js?v=95"} <= set(cached), cached
     assert {"/emoi-worldbooks.js?v=96.1", "/emoi-health.js?v=96", "/emoi-funds.js?v=96", "/emoi-research.js?v=96", "/emoi-home-features.js?v=96"} <= set(cached), cached
     workspace.set_offline(True)

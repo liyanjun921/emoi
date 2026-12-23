@@ -167,7 +167,7 @@ class FusionTests(unittest.TestCase):
         base=f"/emoi/v2/conversations/{group['id']}"
         mode=base+"/intimacy"
         self.assertEqual(self.client.get(mode).status_code,401)
-        self.assertEqual(self.client.get(f"/emoi/v2/conversations/{first['conversation_id']}/intimacy",headers=self.h).status_code,404)
+        self.assertEqual(self.client.get(f"/emoi/v2/conversations/{first['conversation_id']}/intimacy",headers=self.h).json()["state"], "off")
         def action(verb, revision):
             response=self.client.put(mode,headers=self.h,json={"action":verb,"revision":revision})
             self.assertEqual(response.status_code,200,response.text)

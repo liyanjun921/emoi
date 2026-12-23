@@ -1198,7 +1198,7 @@ def register(app, relay):
                 SELECT m.author,m.contact_id,coalesce(e.text,m.text) AS text,m.created_at,c.name
                 FROM emoi_v2_messages m LEFT JOIN emoi_v2_contacts c ON c.id=m.contact_id
                 LEFT JOIN emoi_message_edits e ON e.message_id=m.id
-                WHERE m.conversation_id=? AND m.deleted_at IS NULL ORDER BY m.rowid DESC LIMIT 30
+                WHERE m.conversation_id=? AND m.deleted_at IS NULL AND m.scene_round IS NULL ORDER BY m.rowid DESC LIMIT 30
             """, (cid,)).fetchall()
             history = [dict(row) for row in reversed(rows)] if trigger != "reaction" else []
             recent = "\n".join(entry["text"][:3000] for entry in history[-8:])
@@ -1702,8 +1702,6 @@ def register(app, relay):
 
     def intimacy_room(db, conversation_id):
         room = conversation(db, conversation_id)
-        if room["kind"] != "group":
-            raise HTTPException(404, "亲密玩法只在三人群聊中使用")
         return room["id"]
 
     @app.get("/emoi/v2/conversations/{conversation_id}/intimacy")
@@ -1711,7 +1709,17 @@ def register(app, relay):
         auth(request)
         with connect(path) as db:
             cid = intimacy_room(db, conversation_id)
-            return group_scene.public(group_scene.state(db, cid), preview=preview)
+            value = group_scene.state(db, cid)
+            result = group_scene.public(value, preview=preview)
+            if value["round_id"]:
+                result["deck"] = "aionshome" if (value["detail"] or {}).get("native") else "emoi"
+                replied = {r[0] for r in db.execute("""
+                    SELECT DISTINCT contact_id FROM emoi_v2_messages
+                    WHERE conversation_id=? AND scene_round=? AND author='contact' AND deleted_at IS NULL
+                """, (cid, value["round_id"]))}
+                result["participants"] = [{"name":p["name"], "replied":p["id"] in replied}
+                                          for p in model_members(db, cid)]
+            return result
 
     @app.get("/emoi/v2/conversations/{conversation_id}/intimacy/history")
     async def intimacy_history(conversation_id: str, request: Request):
@@ -1727,6 +1735,8 @@ def register(app, relay):
         action = body.get("action") if isinstance(body, dict) else None
         if action not in ("enable", "draw", "exit") or type(body.get("revision")) is not int:
             raise HTTPException(422, "玩法操作无效")
+        if action == "draw" and body.get("deck", "emoi") not in ("aionshome", "emoi"):
+            raise HTTPException(422, "未知卡池")
         with connect(path) as db:
             db.execute("BEGIN IMMEDIATE")
             cid = intimacy_room(db, conversation_id)
@@ -1735,8 +1745,11 @@ def register(app, relay):
                 raise HTTPException(409, "玩法已在另一端修改，请刷新")
             defer_draw = False
             if action != "exit":
-                if len(model_members(db, cid)) != 2:
-                    raise HTTPException(409, "亲密玩法需要正好两位 AI 联系人")
+                private_room = conversation(db, cid)["kind"] == "direct"
+                if len(model_members(db, cid)) != (1 if private_room else 2):
+                    raise HTTPException(409, "需要单人私聊或两位 AI 的群聊")
+                if action == "draw" and private_room and body.get("deck") != "aionshome":
+                    raise HTTPException(422, "私聊请选择原版卡池")
                 busy = reply_busy(db, cid) or db.execute(
                     "SELECT 1 FROM emoi_pending_replies WHERE conversation_id=?", (cid,)).fetchone()
                 defer_draw = bool(busy and action == "draw" and current["round_id"])
@@ -1751,7 +1764,10 @@ def register(app, relay):
                 db.execute("""
                     UPDATE emoi_manual_group_turns SET state='stopped' WHERE conversation_id=? AND state='running'
                 """, (cid,))
-            outcome = group_scene.change(db, cid, action, defer=defer_draw)
+            native_mode = None
+            if action == "draw" and body.get("deck") == "aionshome":
+                native_mode = "private" if private_room else "group"
+            outcome = group_scene.change(db, cid, action, defer=defer_draw, native_mode=native_mode)
         if action == "exit" and current["round_id"]:
             active_group_turns.pop(cid, None)
             _, worker = active_replies.get(cid, (None, None))
@@ -1862,14 +1878,12 @@ def register(app, relay):
                 reply_mode = room_profile.get("group_reply_mode", "natural")
                 imported_group = bool(room_profile.get("aions_archive_digest"))
                 recent_order = "created_at DESC,rowid DESC" if imported_group else "rowid DESC"
-                scene = group_scene.state(db, cid) if flexible else {"round_id": None}
+                scene = group_scene.state(db, cid)
                 scene_round = scene["round_id"]
-                scene_prompt = ""
+                participants = [row["name"] for row in model_members(db, cid)]
+                if scene_round and (call_mode or proactive_group or len(participants) != (2 if flexible else 1)):
+                    return
                 if flexible:
-                    participants = [row["name"] for row in model_members(db, cid)]
-                    if scene_round and (len(participants) != 2 or proactive_group):
-                        return
-                    scene_prompt = group_scene.prompt(scene, participants)
                     last = db.execute(f"""
                         SELECT author,contact_id,text FROM emoi_v2_messages WHERE conversation_id=? AND deleted_at IS NULL
                           AND scene_round IS ? ORDER BY {recent_order} LIMIT 1
@@ -2022,8 +2036,13 @@ def register(app, relay):
                     with connect(path) as db:
                         live_room = conversation(db, cid)
                         direct = live_room["kind"] == "direct"
-                        if flexible and group_scene.state(db, cid)["round_id"] != scene_round:
+                        if group_scene.state(db, cid)["round_id"] != scene_round:
                             break
+                        seen = scene_round and db.execute("""
+                            SELECT 1 FROM emoi_v2_messages WHERE conversation_id=? AND scene_round=?
+                            AND author='contact' AND contact_id=? AND deleted_at IS NULL LIMIT 1
+                        """, (cid, scene_round, current["id"])).fetchone()
+                        scene_prompt = group_scene.prompt(scene, participants, seen=bool(seen))
                         about_owner = owner_profile.prompt(db, live_room, current["id"])
                         live_prefs = json.loads(live_room["profile"])
                         allow_whisper = flexible and not scene_round and live_prefs.get("group_whisper") is True
@@ -2068,9 +2087,9 @@ def register(app, relay):
                               AND m.scene_round IS ?
                             ORDER BY s.feedback_at DESC LIMIT 4
                         """, (cid, current["id"], scene_round))]
-                        home = workspace.contact_home_context(db, current["id"]) if direct and not call_mode else None
+                        home = workspace.contact_home_context(db, current["id"]) if direct and not call_mode and not scene_round else None
                         context = group_context(db, current["id"]) if (
-                            direct and not call_mode and profile.get("group_context_in_direct") is True) else []
+                            direct and not call_mode and not scene_round and profile.get("group_context_in_direct") is True) else []
                         archive = []
                         readers = live_prefs.get("group_ob_read_members")
                         if group_read and (readers is None or current["id"] in readers) and capabilities.permission(
@@ -2085,10 +2104,10 @@ def register(app, relay):
                         if proactive_group and not capabilities.permission(
                                 db, current["id"], "contact", "execute", source="group_idle"):
                             continue
-                        has_ob = direct and bool(profile.get("ob_server"))
+                        has_ob = direct and not scene_round and bool(profile.get("ob_server"))
                         ob_read = has_ob and capabilities.permission(db, current["id"], "ob", "read", source="message_ob")
                         ob_write = has_ob and capabilities.permission(db, current["id"], "ob", "write")
-                    can_call = direct and not call_mode and rule["calls"]
+                    can_call = direct and not call_mode and not scene_round and rule["calls"]
                     allow_emoji = direct and not call_mode and not named and profile.get("message_emoji_reaction") is True
                     allow_quiet = (direct and not call_mode and not voice_reply and not named and not card_turn
                                    and profile.get("autonomous_no_reply") is True
@@ -2109,10 +2128,10 @@ def register(app, relay):
                             "kitchen_stock": {tag: {key: item[key] for key in ("title", "amount", "unit", "storage")}
                                               for tag, item in stock.items()},
                             "reply_feedback": feedback,
-                            "allow_room_choice": direct and not call_mode and profile.get("room_self_edit") is not False,
+                            "allow_room_choice": direct and not call_mode and not scene_round and profile.get("room_self_edit") is not False,
                             "contact_home": home, "home_tool_room": cid if direct and not call_mode and not scene_round else None,
                             "stickers": catalog, "named_sticker": bool(specific), "named_sticker_missing": named and not specific,
-                            "can_call": can_call, "score_followup": rule["followup"] and not call_mode,
+                            "can_call": can_call, "score_followup": rule["followup"] and not call_mode and not scene_round,
                             "allow_emoji_reaction": allow_emoji, "allow_quiet_read": allow_quiet,
                             "allow_whisper": allow_whisper, "group_scene": scene_prompt,
                             "quote_sources": quote_sources,
@@ -2150,7 +2169,7 @@ def register(app, relay):
                             if len(normalized) >= 8 and normalized in seen_replies:
                                 break
                             seen_replies.add(normalized)
-                        if direct and profile.get("ob_server"):
+                        if direct and not scene_round and profile.get("ob_server"):
                             status = {"read": reply.get("ob_read", "unavailable") if ob_read else "denied"}
                             if reply.get("ob_save"):
                                 status["memory"] = reply["ob_save"]
@@ -2180,10 +2199,10 @@ def register(app, relay):
                         attachment = await action_attachment(profile, reply, text, catalog, False, voice_reply, contact_id=current["id"])
                     call = reply.get("call") if can_call and reply.get("call") in ("voice", "video") else None
                     call_id = None
-                    score = reply.get("followup_score") if rule["followup"] and not call_mode else None
+                    score = reply.get("followup_score") if rule["followup"] and not call_mode and not scene_round else None
                     if type(score) is not int or not 0 <= score <= 100:
                         score = None
-                    home_item = await prepare_home_item(profile, reply, current["id"]) if direct and not call_mode else None
+                    home_item = await prepare_home_item(profile, reply, current["id"]) if direct and not call_mode and not scene_round else None
                     extra_stock = home_kitchen.proposed_change(stock, reply.get("stock_proposal"))
                     reply_id = str(uuid4())
                     home_kind = None
@@ -2206,7 +2225,7 @@ def register(app, relay):
                         """, (cid, current["id"])).fetchone()
                         if not still_member:
                             continue
-                        if flexible and group_scene.state(db, cid)["round_id"] != scene_round:
+                        if group_scene.state(db, cid)["round_id"] != scene_round:
                             break
                         final_prefs = json.loads(still_member["room_profile"])
                         final_profile = json.loads(still_member["contact_profile"])
@@ -2234,7 +2253,7 @@ def register(app, relay):
                             db.execute("""
                                 UPDATE emoi_v2_messages SET contact_reaction=? WHERE id=? AND conversation_id=? AND author='human'
                             """, (reaction, message_id, cid))
-                        if direct and not call_mode:
+                        if direct and not call_mode and not scene_round:
                             apply_room_choice(db, current["id"], reply)
                         if (call and get_rule(db, current["id"])["calls"] and not pending_call(db, current["id"])
                                 and capabilities.permission(db, current["id"], call, "send", source="reply_invite")):
@@ -3146,7 +3165,7 @@ def register(app, relay):
             return {"messages":marked_messages(db, list(reversed(msgs))), "has_more": has_more,
                     "group_turn": dict(group_job) if group_job else None,
                     "group_progress": group_progress.get(conv["id"]),
-                    "intimacy": group_scene.public(group_scene.state(db, conv["id"])) if conv["kind"] == "group" else None,
+                    "intimacy": group_scene.public(group_scene.state(db, conv["id"])),
                     "voice_transcription": bool(relay.get("VOICE_TRANSCRIBE_CMD")),
                     "model_connected": connected, "replying": replying, "queued": queued,
                     "retry_message": {"id": retry["id"], "attempt": retry["reply_attempt"]} if retry else None}
@@ -3829,7 +3848,7 @@ def register(app, relay):
             old=db.execute("SELECT * FROM emoi_v2_messages WHERE conversation_id=? AND nonce=?",(conv["id"],nonce)).fetchone()
             if old:
                 return {"message":marked_messages(db, [old])[0],"already_saved":True}
-            scene_round = group_scene.state(db, conv["id"])["round_id"] if conv["kind"] == "group" else None
+            scene_round = group_scene.state(db, conv["id"])["round_id"]
             if scene_round and (mode or (attachment and attachment["kind"] not in
                                          ("image", "video", "voice", "sticker", "collection"))):
                 raise HTTPException(422, "亲密玩法内可发送文字与本会话媒体")

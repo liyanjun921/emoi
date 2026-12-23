@@ -128,12 +128,12 @@ def followup_delay(config, score):
 def timeline(db, cid, saved):
     human = db.execute("""
         SELECT rowid, created_at FROM emoi_v2_messages
-        WHERE conversation_id=? AND author='human' ORDER BY rowid DESC LIMIT 1
+        WHERE conversation_id=? AND scene_round IS NULL AND author='human' ORDER BY rowid DESC LIMIT 1
     """, (cid,)).fetchone()
     anchor = max(saved, datetime.fromisoformat(human["created_at"]).timestamp()) if human else saved
     entries = db.execute("""
         SELECT rowid, nonce, created_at, followup_score, delivery FROM emoi_v2_messages
-        WHERE conversation_id=? AND rowid>? ORDER BY rowid DESC
+        WHERE conversation_id=? AND scene_round IS NULL AND rowid>? ORDER BY rowid DESC
     """, (cid, human["rowid"] if human else 0)).fetchall()
     active = [row for row in entries if datetime.fromisoformat(row["created_at"]).timestamp() >= anchor]
     last = max(anchor, datetime.fromisoformat(active[0]["created_at"]).timestamp()) if active else anchor
@@ -143,6 +143,8 @@ def timeline(db, cid, saved):
 
 
 def due(db, rule, cid, config, stamp):
+    if db.execute("SELECT 1 FROM emoi_group_scene_state WHERE conversation_id=? AND round_id IS NOT NULL", (cid,)).fetchone():
+        return None
     if is_quiet(config, stamp):
         return None
     cursor, entries, last, count = timeline(db, cid, rule["saved"])

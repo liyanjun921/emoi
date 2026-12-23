@@ -977,7 +977,14 @@ function openMessages(){
    control.onclick=()=>window.EmoiChatTools.search(openMessageResult,options());recordTools.append(control);
   }
  }
- list.append(heading,search,recordTools);window.EmoiAionsHome?.mount(list,'messages');list.append(rows);
+ const companions=create('details','ep-space-card');
+ companions.append(create('summary','','陪伴与社交'));
+ for(const [id,label,glyph] of [['date_scene','去约会','heart'],['gift','爱的印记','photo'],['wish','许愿池','heart'],
+     ['toys','密语时刻','heart'],['qq-groups','QQ 群聊','chat'],['moments','朋友圈','photo']]){
+  const launch=()=>{if(id==='toys')return window.EmoiWhisperDevice.open();if(id==='moments')return openMoments();openApp(id)};
+  companions.append(listItem(id,label,id==='qq-groups'?'外部 QQ 群，与家里的群聊分开':'',glyph,launch));
+ }
+ list.append(heading,search,recordTools,companions);window.EmoiAionsHome?.mount(list,'messages');list.append(rows);
  const legacy=homeTextButton('原有会话',openLegacy);legacy.className='ep-messages-legacy';
  list.append(legacy);root.append(top,list,messageNavigation('messages'));
 }

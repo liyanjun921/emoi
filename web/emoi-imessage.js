@@ -951,7 +951,7 @@ function messageBubble(msg,members,showName,registerURL,joinCall,answerCard){
  const bubble=document.createElement('div');bubble.className='ep-im-bubble';
  if(msg.scene_round){
   row.classList.add('ep-im-scene-message');
-  const label=document.createElement('small');label.className='ep-im-scene-caption';label.textContent='亲密玩法 · 仅本群';
+  const label=document.createElement('small');label.className='ep-im-scene-caption';label.textContent='亲密玩法 · 仅本会话';
   row.append(label);
  }
  if(msg.attachment?.kind==='routine_reminder'){
@@ -1297,17 +1297,51 @@ function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,
  },'ep-home-control');
  wallpaper.textContent='更换聊天背景';
  options.append(pin,wallpaper);
- if(kind==='contact'&&window.EmoiWhisperDevice){
+ if(['contact','group'].includes(kind)&&window.EmoiWhisperDevice){
   const privateMode=button('密语时刻','info',()=>{options.close();window.EmoiWhisperDevice.open()},'ep-home-control');
   privateMode.textContent='密语时刻';options.append(privateMode);
  }
  let sceneChip=null;
- if(kind==='group'&&endpoint&&window.EmoiRelay?.enabled){
+ if(['contact','group'].includes(kind)&&endpoint&&window.EmoiRelay?.enabled){
   sceneChip=button('亲密玩法进行中','heart',()=>openScene(),'ep-im-scene-chip');
   sceneChip.textContent='亲密玩法进行中';sceneChip.hidden=true;
   const entry=button('亲密玩法','heart',()=>{options.close();openScene()},'ep-home-control');
   entry.textContent='亲密玩法';options.append(entry);
  }
+ // AionsHome static/chatroom.js @ 062c713b, MIT. See backend/vendor/aionshome/LICENSE.
+function renderIntimacyPreviewCard(container, card) {
+  card = card || {};
+  const lines = [];
+  const add = (label, value) => {
+    const text = Array.isArray(value) ? value.filter(Boolean).join('、') : String(value || '').trim();
+    if (text) lines.push(`${label}：${text}`);
+  };
+  lines.push('核心');
+  add('主类', card.category);
+  add('子玩法', card.subtypes);
+  lines.push('', '场景与姿势');
+  add('地点', card.location);
+  add('主位', card.position);
+  add('换位', card.transition_position);
+  lines.push('', '心理与辅助');
+  add('暴露风险', card.exposure);
+  add('束缚', card.restraint);
+  add('道具', card.props);
+  add('服装玩法', card.clothing_play);
+  add('心理', card.psychology);
+  add('三人结构', card.group_dynamic);
+  add('射精玩法', card.ejaculation_play);
+  lines.push('', '最终设定');
+  if (card.mode === 'group') {
+    add('男性位 A', card.final_finish?.a);
+    add('男性位 B', card.final_finish?.b);
+    add('关系', card.final_finish?.relation);
+  } else {
+    add('目标', card.final_finish?.target);
+  }
+  container.textContent = lines.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
  function openScene(){
   const relay=window.EmoiRelay, url=endpoint.replace(/\/messages$/,'/intimacy');
   const dialog=document.createElement('dialog');
@@ -1316,7 +1350,10 @@ function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,
   const heading=document.createElement('h2');heading.textContent='亲密玩法';
   const stateLabel=document.createElement('p');stateLabel.setAttribute('role','status');
   const description=document.createElement('p');description.className='ep-help';
-  description.textContent='为这个三人群抽取一张玩法卡。只有当前轮的发言会进入玩法上下文。';
+  description.textContent='原版卡池含成人亲密主题。仅限成年人自愿参与，可随时退出。玩法记录会保存在当前会话。';
+  const deck=document.createElement('select');deck.setAttribute('aria-label','选择玩法卡池');
+  if(kind==='group')deck.add(new Option('Émoi · 日常互动','emoi'));
+  deck.add(new Option('AionsHome · 原版'+(kind==='group'?'群聊':'私聊')+'卡池','aionshome'));
   const card=document.createElement('div');card.className='ep-space-card';card.hidden=true;
   const controls=document.createElement('div');controls.className='settings-actions';
   const error=document.createElement('p');error.setAttribute('role','alert');
@@ -1333,21 +1370,25 @@ function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,
   const roundHistory=document.createElement('div');roundHistory.className='form-stack';
   const past=control('玩法历史',()=>void loadHistory());
   controls.append(enable,draw,preview,exit,past,close);
-  pane.append(heading,description,stateLabel,card,error,controls,roundHistory);
+  pane.append(heading,description,deck,stateLabel,card,error,controls,roundHistory);
   document.body.append(dialog);dialog.addEventListener('close',()=>{clearTimeout(timer);dialog.remove()},{once:true});
   dialog.showModal();
 
   function paint(){
    const active=state?.state==='active';
-   stateLabel.textContent=state?({active:'正在进行 · 仅此群聊',armed:'已开启，等你抽卡',off:'已关闭'}[state.state]):'正在读取房间…';
+   stateLabel.textContent=state?({active:'正在进行 · 仅此会话',armed:'已开启，等你抽卡',off:'已关闭'}[state.state]):'正在读取房间…';
+   if(active&&state.participants)stateLabel.textContent+=' · '+state.participants.map(p=>p.name+(p.replied?'已回复':'待回复')).join('、');
    if(state?.pending)stateLabel.textContent='下一张卡已排队，本轮回复结束后换卡';
    enable.hidden=state?.enabled===true;draw.hidden=exit.hidden=state?.enabled!==true;preview.hidden=!active;
    draw.textContent=active?'换一张玩法卡':'抽取本轮玩法';
    enable.disabled=preview.disabled=exit.disabled=busy||!state;
-   draw.disabled=busy||!state||state.pending;
+   draw.disabled=busy||!state||state.pending;deck.disabled=draw.disabled;
    if(sceneChip&&state)sceneChip.hidden=!active;
    card.hidden=!state?.card;card.replaceChildren();
-   if(state?.card){
+   if(state?.card?.native){
+    const body=document.createElement('div');body.style.whiteSpace='pre-wrap';
+    renderIntimacyPreviewCard(body,state.card.native);card.append(body);
+   }else if(state?.card){
     const heading=document.createElement('h3');heading.textContent=state.card.activity;
     const detail=document.createElement('p');detail.textContent=[state.card.setting,state.card.direction,
      state.card.detail,state.card.turn_style].filter(Boolean).join(' · ');card.append(heading,detail);
@@ -1372,14 +1413,17 @@ function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,
   async function load(showCard=false){
    if(busy)return;
    busy=true;error.textContent='';paint();
-   try{state=await relay.request(url+(showCard?'?preview=true':''))}
+   try{
+    state=await relay.request(url+(showCard?'?preview=true':''));
+    if(!showCard&&state.deck)deck.value=state.deck;
+   }
    catch(failure){error.textContent=failure.message}
    finally{busy=false;paint();followPending()}
   }
   async function change(action){
    if(busy||!state)return;
    busy=true;error.textContent='';paint();
-   try{state=await relay.json(url,'PUT',{action,revision:state.revision});void refresh()}
+   try{state=await relay.json(url,'PUT',{action,revision:state.revision,...(action==='draw'?{deck:deck.value}:{})});void refresh()}
    catch(failure){
     error.textContent=failure.message;
     try{state=await relay.request(url)}catch{}
@@ -1795,6 +1839,8 @@ function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,
   },'photo'));
  }
  if(endpoint&&window.EmoiRelay?.enabled&&(kind==='contact'||members.length)){
+  if(sceneChip)picker.append(pickerButton('亲密玩法','heart',()=>{setPicker(false);openScene()},'sticker'));
+  if(window.EmoiWhisperDevice)picker.append(pickerButton('密语时刻','info',()=>{setPicker(false);window.EmoiWhisperDevice.open()},'audio'));
   picker.append(pickerButton('虚拟转账','heart',showTransfer,'location'));
  }
  if(kind==='group'&&endpoint&&window.EmoiRelay?.enabled&&window.EmoiChatTools){
