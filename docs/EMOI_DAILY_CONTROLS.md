@@ -10,7 +10,7 @@
 - backend/vendor/aionshome/toy_commands.py 提取 ankni_ai.py 和 svakom_ai.py 的提示及校验。backend/emoi_whisper.py、emoi_contacts.py、examples/api_loop.py 通过 Émoi 现有单进程和实时回复流传递当次授权。授权与会话、流、请求和本次开关绑定。服务端最多等待 90 秒。非停止指令还需要 30 秒内点按执行。禁止从历史消息恢复设备动作。
 - 聊天室复用 chatroom-markdown.js、markdown-it、chatroom.js 的气泡分段及 memory.py 的双成员本地顺序判断。消息、群组、联系人和记忆仍由 Émoi 管理。外部 QQ 群继续单独授权。
 - 生活动态沿用 family_events.py 的表结构。device_context.py 和 app_names.py 用于整理设备信息。workspace.py、emoi_reality.py、emoi_capabilities.py 和 emoi_contacts.py 负责写入、筛选和预览。现实感知按联系人分项开启，仅普通私聊使用。撤销会阻止后续注入，已发送的内容不会被追溯擦除。家庭动态有独立的共享范围。
-- 设备端采集器、Android 原生桥、原站独立聊天服务及后台任务不随本补丁安装。仅有网页授权无法让手机开始上报应用使用情况。
+- Android 1.2 测试端已接入原生蓝牙桥与环境采集，详见 android/reality-reporter/README.md。手机端须单独安装和授权。原站独立聊天服务及其后台任务未随本次移植安装。
 
 ## 本地回归
 

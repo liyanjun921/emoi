@@ -20,3 +20,16 @@
 用 Android Studio 打开此目录，配置 JDK 17 和 SDK 35。命令行也可用 Gradle 8.9 执行 `gradle :app:assembleDebug`。调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 这个版本的 Android 界面支持文字和语音输入。网页中的通话、视频录制与视频附件预览尚未迁入 Android 客户端。
+
+## 1.2 测试版
+
+服务端请使用配套的 Émoi v98。测试包使用独立包名 app.emoi.reality.preview98，数据、登录和配对独立。安装前可保留原版。使用自己的 HTTPS 服务，登录信息只在应用内填写。
+
+- 私聊的「日常」可预览该联系人本轮能参考的资料，分项允许或撤销现实感知，设置家庭动态参考，记录或移除刚刚添加的共享动态。家庭动态可被其他获授权会话读取。移除不影响已经发出的内容。日程编辑、旧动态管理和设备端记录开关仍在网页。
+- 现实桥的环境感知默认关闭。先在网页开启目标设备的活动记录，再用设备配对码配对，勾选亮屏感知并开始上报。采集器熄屏关闭，重新亮屏后重新开始。常规上报约每分钟一次。只附加有效的姿态、运动、明暗分类，缺失时留空。前台应用、位置均独立控制。无法从客户端删除已发送给模型的资料。
+- 在私聊或群聊点「密语时刻」，允许附近设备权限，旧系统可能需要定位权限来扫描。手动选择设备型号后再点连接。扫描会匹配附近的同型号设备，测试时只开启目标设备。支持 SOSEXY、SVAKOM SL278H、ANKNI MX，使用 AionBle v3。控制页由应用本地资源加载。聊天密钥和消息不传给控制页。
+- 需要 AI 编排时，连接蓝牙并开启相应开关，收起控制页，在会话里发送当轮请求。新编排需点按确认，停止直接生效。离开会话或应用退到后台时尝试停止并断开。首次试用请空载、低档并确保能使用实体开关。断线、系统强制结束或设备异常时，不能保证指令送达。没有完成真机验证。
+
+源自 AionsHome 的 AionApp 062c713b7e0618164d489c293bd8af4179b89360，保留原版 BleBridge、两套协议和定时器、SvakomWriteQueue、PhoneContextCollector、DeviceContextClassifier 及测试，改用 Émoi 应用包、生命周期与上报格式。许可见 LICENSE.AionsHome。
+
+在本目录运行 `gradle :app:testDebugUnitTest :app:assembleDebug`。WebView 从仓库 web/ 自动复制控制页。可在仓库根目录设置 EMOI_CHROMIUM 和 EMOI_APK 后运行 `python tests/run_android_controls_browser.py`，该测试检查打包资源与模拟原生回调，不会连接实体设备。

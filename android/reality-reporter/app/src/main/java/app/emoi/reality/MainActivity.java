@@ -26,7 +26,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private TextView status;
     private EditText setup;
-    private CheckBox shareApps;
+    private CheckBox shareApps, shareEnvironment;
 
     static SharedPreferences config(Context context) {
         return context.getSharedPreferences("reporter", MODE_PRIVATE);
@@ -75,6 +75,20 @@ public final class MainActivity extends Activity {
         shareApps.setText("同时上报亮屏状态与前台应用包名");
         shareApps.setChecked(config(this).getBoolean("apps", false));
         page.addView(shareApps);
+        shareEnvironment = new CheckBox(this);
+        shareEnvironment.setText("亮屏时感知手机姿态、运动和环境明暗");
+        shareEnvironment.setChecked(config(this).getBoolean("environment", false));
+        page.addView(shareEnvironment);
+        var note = new TextView(this);
+        note.setText("只发送分类结果。请在网页开启这台设备的活动记录，再按联系人授权。取消勾选会立即停止本机环境采集。");
+        page.addView(note);
+        shareEnvironment.setOnCheckedChangeListener((view, checked) -> {
+            if (!checked && config(this).getBoolean("environment", false)) {
+                config(this).edit().putBoolean("environment", false).apply();
+                stopService(new Intent(this, ReporterService.class));
+                show("已停止上报。仅需其他项目时，可重新点开始上报。");
+            }
+        });
         addButton(page, "打开 Android 使用情况访问权限", () -> {
             var intent = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
             try {
@@ -93,6 +107,7 @@ public final class MainActivity extends Activity {
             config(this).edit().clear().apply();
             setup.setText("");
             shareApps.setChecked(false);
+            shareEnvironment.setChecked(false);
             show("已清除本机配对。");
         });
         status = new TextView(this);
@@ -150,7 +165,8 @@ public final class MainActivity extends Activity {
             return;
         }
         prefs.edit().putString("endpoint", endpoint).putString("token", token)
-                .putBoolean("apps", shareApps.isChecked()).apply();
+                .putBoolean("apps", shareApps.isChecked())
+                .putBoolean("environment", shareEnvironment.isChecked()).apply();
         try {
             startForegroundService(new Intent(this, ReporterService.class));
             setup.setText("");

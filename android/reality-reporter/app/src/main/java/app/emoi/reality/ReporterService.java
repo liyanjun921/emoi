@@ -8,6 +8,8 @@ import android.app.Service;
 import android.app.KeyguardManager;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.BatteryManager;
@@ -37,6 +39,27 @@ public final class ReporterService extends Service {
     private String foreground = "";
     private long readThrough;
     private int sampledGeneration = -1;
+    private PhoneContextCollector sensors;
+    private boolean listening;
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!listening) return;
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) closeSensors();
+            else startSensors();
+        }
+    };
+
+    private void startSensors() {
+        if (sensors != null || !getSystemService(PowerManager.class).isInteractive()) return;
+        // Keep the original classifier local. Only the regular paired heartbeat uploads data.
+        sensors = new PhoneContextCollector(this, null);
+        sensors.startForScreenOn();
+    }
+
+    private void closeSensors() {
+        if (sensors != null) sensors.close();
+        sensors = null;
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -46,11 +69,21 @@ public final class ReporterService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || STOP.equals(intent.getAction())) {
+            cancelRequest();
             stopSelf();
             return START_NOT_STICKY;
         }
         cancelRequest();
         startForeground(NOTICE, notification("正在连接 Émoi…"));
+        if (MainActivity.config(this).getBoolean("environment", false)) {
+            var filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(screenReceiver, filter);
+            listening = true;
+            startSensors();
+        }
         main.post(tick);
         return START_NOT_STICKY;
     }
@@ -73,6 +106,7 @@ public final class ReporterService extends Service {
     private void report() {
         final int current = generation;
         var prefs = MainActivity.config(this);
+        final JSONObject snapshot = sensors == null ? null : sensors.currentSnapshot();
         request = io.submit(() -> {
             String status;
             boolean revoked = false;
@@ -83,7 +117,10 @@ public final class ReporterService extends Service {
                     foreground = "";
                     readThrough = 0;
                 }
-                String data = sample(prefs.getBoolean("apps", false)).toString();
+                JSONObject reading = sample(prefs.getBoolean("apps", false));
+                if (prefs.getBoolean("environment", false) && getSystemService(PowerManager.class).isInteractive())
+                    EnvironmentReport.append(reading, snapshot, System.currentTimeMillis());
+                String data = reading.toString();
                 if (current != generation || Thread.currentThread().isInterrupted()) return;
                 int code = pairing.report(data);
                 revoked = code == 401 || code == 404;
@@ -177,6 +214,11 @@ public final class ReporterService extends Service {
 
     private void cancelRequest() {
         ++generation;
+        if (listening) {
+            listening = false;
+            unregisterReceiver(screenReceiver);
+        }
+        closeSensors();
         main.removeCallbacks(tick);
         if (request != null) request.cancel(true);
     }
