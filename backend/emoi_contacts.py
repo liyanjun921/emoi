@@ -24,13 +24,16 @@ from fastapi import Response, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 try:
+    from . import emoi_whisper
     from . import emoi_capabilities as capabilities
     from . import emoi_autonomy as autonomy, emoi_worldbooks as worldbooks, emoi_stickers as stickers, workspace
     from . import emoi_group_memory as group_memory, emoi_ob_digest as ob_digest, emoi_ob_period as ob_period, home_wallet
     from . import emoi_owner_profile as owner_profile, emoi_group_intimacy as group_scene, emoi_guest_visits as guest_visits
     from . import home_album, home_family, home_features, home_kitchen, home_media_library, home_reading, home_schedule, home_task_cards, home_trip_memories, home_trips
+    from .vendor.aionshome.chatroom_routing import _resolve_local_first_responder
     from .vendor.aionshome.message_controls import extract_single_emoji
 except ImportError:
+    import emoi_whisper
     import emoi_capabilities as capabilities
     import emoi_worldbooks as worldbooks
     import emoi_stickers as stickers
@@ -53,6 +56,7 @@ except ImportError:
     import home_trip_memories
     import home_trips
     import home_wallet
+    from vendor.aionshome.chatroom_routing import _resolve_local_first_responder
     from vendor.aionshome.message_controls import extract_single_emoji
 
 MAX_CONTACTS = 120
@@ -106,8 +110,7 @@ def mentioned_members(text, members):
 
 
 def without_device_commands(text):
-    return re.sub(r"[\[［【]\s*TOY\s*[:：][^\]］】\r\n]*(?:[\]］】]|$)", "", text,
-                  flags=re.IGNORECASE).strip()
+    return emoi_whisper.HIDE.sub("", text).strip()
 
 
 def message_page_order(conversation, cutoff):
@@ -543,6 +546,24 @@ def register(app, relay):
         if changed:
             await workspace.broadcast_change(relay, "wish")
         return {"message": result}
+
+    @app.get("/emoi/v2/conversations/{conversation_id}/daily-context")
+    def preview_daily(conversation_id: str, request: Request):
+        auth(request)
+        with connect(path) as db:
+            row = conversation(db, conversation_id)
+            if row["kind"] != "direct":
+                raise HTTPException(403, "现实感知仅限私聊")
+            members = list(model_members(db, row["id"]))
+            if len(members) != 1:
+                raise HTTPException(409, "联系人已不可用")
+            ident = members[0]["id"]
+            family = json.loads(row["profile"]).get("family_context") is True
+            return {"contact":ident, "reality":workspace.emoi_reality.shared_context(db, ident, preview=True),
+                    "family":workspace.family_context(db, home_schedule.ZONE.key) if family and
+                        capabilities.permission(db, ident, "family","read") else [],
+                    "schedule":home_schedule.upcoming(db) if
+                        capabilities.permission(db, ident, "schedule","read") else None}
 
     @app.get("/emoi/v2/conversations/{conversation_id}/family-context")
     def get_family_context(conversation_id: str, request: Request):
@@ -1699,6 +1720,7 @@ def register(app, relay):
     active_replies = {}
     group_progress = {}
     previews = {}
+    controls = emoi_whisper.LiveControls()
 
     def intimacy_room(db, conversation_id):
         room = conversation(db, conversation_id)
@@ -1783,14 +1805,22 @@ def register(app, relay):
             cid = conversation(db, conversation_id)["id"]
 
         async def events():
+            key = controls.subscribe(cid)
             previous = None
-            while not await request.is_disconnected():
-                data = {"preview": previews.get(cid), "group_progress": group_progress.get(cid)}
-                record = json.dumps(data, ensure_ascii=False)
-                if record != previous:
-                    yield "data: " + record + "\n\n"
-                    previous = record
-                await asyncio.sleep(0.2)
+            try:
+                while not await request.is_disconnected():
+                    data = {"preview": previews.get(cid), "group_progress": group_progress.get(cid),
+                            "device_stream": key}
+                    pending = controls.poll(key)
+                    if pending:
+                        data["device"] = pending
+                    record = json.dumps(data, ensure_ascii=False)
+                    if record != previous:
+                        yield "data: " + record + "\n\n"
+                        previous = record
+                    await asyncio.sleep(0.2)
+            finally:
+                controls.streams.pop(key, None)
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -1900,6 +1930,11 @@ def register(app, relay):
                             turn_ids = []
                             return
                         priority = room_profile.get("group_priority_contact") if reply_mode in ("priority", "alternating") else None
+                        if (reply_mode == "natural" and len(recipients) == 2 and not addressed
+                                and not proactive_group and last and last["author"] == "human"):
+                            names = dict(zip(("aion","connor"), [member["name"] for member in recipients]))
+                            if _resolve_local_first_responder(last["text"], names) == "connor":
+                                recipients = list(reversed(recipients))
                         if reply_mode == "random":
                             recipients = recipients.copy()
                             random.shuffle(recipients)
@@ -2064,9 +2099,11 @@ def register(app, relay):
                         stock = home_kitchen.stock_context(db, new_text) if direct and kitchen_enabled else {}
                         inventory = home_kitchen.inventory_context(db, new_text) if kitchen_enabled else None
                         user_turn = not call_mode and any(entry["author"] == "human" and entry["id"] in turn_set for entry in history)
-                        schedule_context, family_context = None, []
+                        schedule_context, family_context, reality_context = None, [], []
                         rule = get_rule(db, current["id"])
                         if user_turn and not scene_round:
+                            if direct:
+                                reality_context = workspace.emoi_reality.shared_context(db, current["id"])
                             if home_schedule.preferences(db)["share"] and capabilities.permission(
                                 db, current["id"], "schedule", "read", source="message_context"
                             ):
@@ -2124,6 +2161,7 @@ def register(app, relay):
                             "group_context": context, "owner_context": about_owner,
                             "kitchen_inventory": inventory,
                             "schedule_context": schedule_context,
+                            "reality_context": reality_context,
                             "family_context": [{k: item[k] for k in ("title", "detail", "date")} for item in family_context],
                             "kitchen_stock": {tag: {key: item[key] for key in ("title", "amount", "unit", "storage")}
                                               for tag, item in stock.items()},
@@ -2144,6 +2182,10 @@ def register(app, relay):
                                       "step": step + 1, "total": len(recipients), "discussion": discussion} if flexible else None,
                             "initiative": "group_manual" if manual_group else "group_idle" if proactive_group else None,
                         }
+                        device_stream, device_grant = (controls.take(cid, message_id)
+                            if user_turn and not proactive_group and not manual_group else (None, None))
+                        if device_grant:
+                            payload["device_control"] = {k:device_grant.get(k) for k in ("profile", "strength")}
                         request = model_reply(client, url, payload, cid, current["id"], message_id, step)
                         reply = await asyncio.wait_for(request, timeout=remaining) if flexible else await request
                         if "worldbook_receipt" in reply:
@@ -2326,6 +2368,8 @@ def register(app, relay):
                         enqueue_ob_messages(db, cid, reply_ids)
                         if reply_ids or private_notice:
                             completed += 1
+                    if reply_ids and device_grant:
+                        controls.deliver(device_stream, message_id, device_grant, reply.get("device_command"))
                     previews.pop(cid, None)
                     if home_kind:
                         await workspace.broadcast_change(relay, home_kind)
@@ -4023,6 +4067,8 @@ def register(app, relay):
                 push_call = get_rule(db, recipients[0]["id"])["push"]
             row=db.execute("SELECT * FROM emoi_v2_messages WHERE id=?",(mid,)).fetchone()
             message = marked_messages(db, [row])[0] if attachment and attachment["kind"] in ("todo", "wish") else view_message(row)
+        if not mode and not direct_call:
+            controls.arm(conv["id"], mid, body.get("device_request"))
         if conv["kind"] == "group" and not mode:
             # A freshly persisted owner message takes precedence over a discussion already in progress.
             _, worker = active_replies.get(conv["id"], (None, None))

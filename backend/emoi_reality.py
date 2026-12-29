@@ -10,6 +10,14 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+if __package__:
+    from .vendor.aionshome.device_context import DeviceContextStore
+    from . import emoi_capabilities as capabilities
+else:
+    from vendor.aionshome.device_context import DeviceContextStore
+    import emoi_capabilities as capabilities
+
+
 ROOT = "/emoi/reality/devices"
 ONLINE_SECONDS = 150
 ACTIVITY_MINUTES = 8 * 60
@@ -22,14 +30,20 @@ class DeviceReading(BaseModel):
     charging: bool | None = Field(default=None, strict=True)
 
 
-class ReporterReading(DeviceReading):
+class EnvironmentReading(DeviceReading):
+    posture: Literal["portrait","portrait_upside_down","landscape_left","landscape_right","landscape","face_up","face_down","tilted"] | None = None
+    motion: Literal["still","slight","moving","strong"] | None = None
+    light: Literal["pitch_dark","dark","dim","indoor_soft","indoor_bright","outdoor","normal","bright"] | None = None
+
+
+class ReporterReading(EnvironmentReading):
     screen_on: bool | None = Field(default=None, strict=True)
     foreground_app: str | None = Field(default=None, max_length=180, pattern=r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$')
     pc_state: Literal["active", "idle"] | None = None
 
     @model_validator(mode="after")
     def validate_source(self):
-        if self.pc_state is not None and (self.screen_on is not None or self.foreground_app is not None):
+        if self.pc_state is not None and any(x is not None for x in (self.screen_on, self.foreground_app, self.posture, self.motion, self.light)):
             raise ValueError("PC 和 Android 采样必须分别上报")
         return self
 
@@ -72,6 +86,9 @@ def init(db):
     """)
 
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS emoi_reality_environment (
+            device_id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, posture TEXT, motion TEXT, light TEXT
+        );
         CREATE TABLE IF NOT EXISTS emoi_reality_activity_settings (device_id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS emoi_reality_activity (
             device_id TEXT NOT NULL, minute INTEGER NOT NULL, PRIMARY KEY(device_id, minute)
@@ -105,6 +122,7 @@ def forget_expired(db, now):
 
 
 def prune_activity(db, current):
+    db.execute("DELETE FROM emoi_reality_environment WHERE updated_at<=?", (current*60 - ONLINE_SECONDS,))
     cutoff = (current - ACTIVITY_MINUTES,)
     db.execute("DELETE FROM emoi_reality_activity WHERE minute<=?", cutoff)
     db.execute("DELETE FROM emoi_reality_app_activity WHERE minute<=?", cutoff)
@@ -121,6 +139,12 @@ def record_device(db, device_id, body, now, *, pc=False):
         raise HTTPException(404, "此设备已移除")
     minute = now // 60
     prune_activity(db, minute)
+    if not pc and isinstance(body, EnvironmentReading):
+        db.execute("DELETE FROM emoi_reality_environment WHERE device_id=?", (device_id,))
+        if body.posture or body.motion or body.light:
+            db.execute("""INSERT INTO emoi_reality_environment
+                SELECT device_id,?,?,?,? FROM emoi_reality_activity_settings WHERE device_id=?""",
+                (now, body.posture, body.motion, body.light, device_id))
     if pc:
         db.execute("""
             INSERT INTO emoi_reality_pc_activity(device_id, minute, state)
@@ -181,7 +205,7 @@ def register(app, relay, connect):
         return {"id": str(body.id)}
 
     @app.patch(ROOT + "/{device_id}")
-    def heartbeat(device_id: UUID, request: Request, body: DeviceReading):
+    def heartbeat(device_id: UUID, request: Request, body: EnvironmentReading):
         relay["check_auth"](request)
         with connect() as db:
             record_device(db, str(device_id), body, stamp())
@@ -194,6 +218,7 @@ def register(app, relay, connect):
             db.execute("DELETE FROM emoi_reality_devices WHERE id=?", (str(device_id),))
             db.execute("DELETE FROM emoi_reality_locations WHERE device_id=?", (str(device_id),))
             db.execute("DELETE FROM emoi_reality_activity_settings WHERE device_id=?", (str(device_id),))
+            db.execute("DELETE FROM emoi_reality_environment WHERE device_id=?", (str(device_id),))
             db.execute("DELETE FROM emoi_reality_activity WHERE device_id=?", (str(device_id),))
             db.execute("DELETE FROM emoi_reality_pc_activity WHERE device_id=?", (str(device_id),))
             db.execute("DELETE FROM emoi_reality_reporters WHERE device_id=?", (str(device_id),))
@@ -234,12 +259,14 @@ def register(app, relay, connect):
                 db.execute("INSERT OR IGNORE INTO emoi_reality_activity_settings VALUES(?)", (ident,))
             else:
                 db.execute("DELETE FROM emoi_reality_activity_settings WHERE device_id=?", (ident,))
+                db.execute("DELETE FROM emoi_reality_environment WHERE device_id=?", (ident,))
         return {"enabled": body.enabled}
 
     @app.delete(ROOT + "/{device_id}/activity")
     def clear_activity(device_id: UUID, request: Request):
         relay["check_auth"](request)
         with connect() as db:
+            db.execute("DELETE FROM emoi_reality_environment WHERE device_id=?", (str(device_id),))
             db.execute("DELETE FROM emoi_reality_activity WHERE device_id=?", (str(device_id),))
             db.execute("DELETE FROM emoi_reality_pc_activity WHERE device_id=?", (str(device_id),))
         return {"ok": True}
@@ -360,3 +387,62 @@ def register(app, relay, connect):
             db.execute("DELETE FROM emoi_reality_locations WHERE device_id=? AND session_id=?",
                        (str(device_id), str(session_id)))
         return {"ok": True}
+
+
+def shared_context(db, contact, *, preview=False, now=None):
+    """Only direct owner-initiated turns call this. Do not persist this snapshot."""
+    now = int(datetime.now(timezone.utc).timestamp()) if now is None else now
+    configured = db.execute("""SELECT operation FROM emoi_contact_capabilities
+        WHERE contact_id=? AND feature='reality' AND effect='allow'""", (contact,))
+    allowed = {op for (op,) in configured if op in capabilities.OPERATIONS["reality"][1]
+               and capabilities.permission(db, contact, "reality", op, fallback=False,
+                                           source=None if preview else "message_context")}
+    if not allowed:
+        return []
+    # Minute buckets are deliberately treated as stale at the start of their minute.
+    floor = now - ONLINE_SECONDS
+    result = []
+    for row in db.execute("""
+        SELECT d.id,d.battery,d.charging,d.last_seen,a.device_id AS activity,
+               n.device_id AS apps FROM emoi_reality_devices d
+        LEFT JOIN emoi_reality_activity_settings a ON d.id=a.device_id
+        LEFT JOIN emoi_reality_app_settings n ON d.id=n.device_id
+        WHERE d.last_seen>? AND d.last_seen<=? ORDER BY d.last_seen DESC
+    """, (floor, now)):
+        ident = row["id"]
+        facts, phone = [], {}
+        if "presence" in allowed:
+            facts.append(f"最近上报于 {now-row['last_seen']} 秒前")
+            if row["battery"] is not None:
+                facts.append(f"电量 {row['battery']}%" + ("，充电中" if row["charging"] else ""))
+        if "activity" in allowed and row["activity"]:
+            pc = db.execute("""SELECT state FROM emoi_reality_pc_activity
+                WHERE device_id=? AND minute*60>? ORDER BY minute DESC LIMIT 1""", (ident, floor)).fetchone()
+            if pc:
+                facts.append("电脑活跃" if pc[0] == "active" else "电脑空闲")
+        if "activity" in allowed and row["apps"]:
+            app = db.execute("""SELECT screen_on,app FROM emoi_reality_app_activity
+                WHERE device_id=? AND minute*60>? ORDER BY minute DESC LIMIT 1""", (ident, floor)).fetchone()
+            if app:
+                phone["screen"] = {"value":"on" if app["screen_on"] else "off"}
+                if app["screen_on"] and app["app"]:
+                    phone["foreground_app"] = {"value":app["app"]}
+        if "environment" in allowed and row["activity"]:
+            env = db.execute("""SELECT posture,motion,light FROM emoi_reality_environment
+                WHERE device_id=? AND updated_at>?""", (ident, floor)).fetchone()
+            if env:
+                phone.update({key:{"value":env[key]} for key in env.keys() if env[key]})
+        if phone:
+            store = DeviceContextStore(fresh_seconds=ONLINE_SECONDS)
+            store.update_phone(phone, now)
+            facts.append(store._phone_observation_line(store.snapshot({}, now)["phone"]))
+        if "location" in allowed:
+            loc = db.execute("""SELECT latitude,longitude FROM emoi_reality_locations
+                WHERE device_id=? AND expires_at>? AND updated_at>?""", (ident, now, floor)).fetchone()
+            if loc:
+                facts.append(f"约在纬度 {loc[0]:.2f}、经度 {loc[1]:.2f}")
+        if facts:
+            result.append(" · ".join(facts))
+        if len(result) >= 4:
+            break
+    return result

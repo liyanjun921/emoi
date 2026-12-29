@@ -21,6 +21,8 @@ OPERATIONS = {
     "health": ("健康", {"weight": "体重", "cycle": "经期", "steps": "步数", "heart_rate": "心率",
                       "activity": "活动", "sleep": "睡眠", "summary": "生成健康记录摘要"}),
     "guest": ("会客室", {"read": "使用邀请留言拟稿", "send": "向访客回复"}),
+    "reality": ("现实感知", {"presence":"在线与电量", "activity":"屏幕、前台应用和电脑活跃状态",
+                           "environment":"设备姿态、运动与光线", "location":"限时共享中的大致位置"}),
     "schedule": ("共享作息", {"read": "读取当前与即将开始的安排"}),
     "family": ("家庭动态", {"read": "读取共享家庭回顾"}),
     "kitchen": ("小厨房", {"read": "读取库存和饮食偏好"}),

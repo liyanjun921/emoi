@@ -6,7 +6,7 @@ const localTime=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,hour:'2-digit',mi
 const categories={
  kitchen:['厨房',['meal_chosen','meal_cooked']],reading:['共读与创作',['book_finished','story_published','reading_review']],
  cinema:['观影',['cinema_watched']],trips:['旅行与约会',['trip_complete','trip_memory','date_complete']],
- play:['剧场与冒险',['theater_complete','adventure_complete']],life:['日常',['wish_fulfilled','pet_care','user_event']],photos:['家庭相册',['family_album']],
+ play:['剧场与冒险',['theater_complete','adventure_complete']],life:['日常',['wish_fulfilled','pet_care','user_event','daily_note']],photos:['家庭相册',['family_album']],
 };
 const destinations={
  trip_complete:['查看行程','trip',id=>id],cinema_watched:['查看观影记录','cinema',id=>({recordId:id})],
@@ -77,6 +77,29 @@ function mount(host,u,{el,button,field,status},options={}){
  shortcuts.append(button('今天',()=>preset(today(),today())),button('本月',()=>preset(today().slice(0,7)+'-01',today())),
   button('近 30 天',()=>preset(daysBefore(today(),29),today())));
  panel.prepend(el('h2','','生活动态'));
+ if(relay()?.enabled){
+  const checkin=el('form','ep-space-form');
+  const title=field(checkin,'记下此刻',el('input')),detail=field(checkin,'补充（选填）',el('textarea'));
+  title.required=true;title.maxLength=80;title.placeholder='例如，刚到家，准备做饭';
+  detail.rows=2;detail.maxLength=240;
+  const post=el('button','ep-space-action','加入家庭动态');post.type='submit';
+  const statusLine=el('small');statusLine.setAttribute('role','status');
+  checkin.append(el('small','','属于共享记录。开启家庭动态参考的会话及获授权的生活工具可读取。'),post,statusLine);
+  let pending;
+  checkin.onsubmit=async event=>{
+   event.preventDefault();if(post.disabled||!title.value.trim())return;
+   if(!pending||pending.title!==title.value||pending.detail!==detail.value)
+    pending={id:crypto.randomUUID(),title:title.value,detail:detail.value};
+   post.disabled=title.disabled=detail.disabled=true;
+   try{
+    await relay().json('/emoi/workspace/family/notes','POST',pending);
+    pending=null;checkin.reset();statusLine.textContent='已记入今天的家庭动态。';
+    category.value=visibility.value=search.value='';preset(today(),today());
+   }catch(error){statusLine.textContent=error.message}
+   finally{post.disabled=title.disabled=detail.disabled=false}
+  };
+  panel.append(checkin);
+ }
  panel.append(shortcuts,form,filters,compose,saveStatus,more,list);host.append(panel,archive);
 
  function renderArchive(){
@@ -162,6 +185,11 @@ function mount(host,u,{el,button,field,status},options={}){
    if(item.contact_id)row.append(el('small','',(names.get(item.contact_id)||'联系人')+'专属'));
    if(item.detail)row.append(el('p','ep-native-text',item.detail));
    const link=linkTo(u,item,button);if(link)row.append(link);
+   if(item.kind==='daily_note')row.append(button('移除这条动态',async()=>{
+    if(!confirm('从家庭动态中移除？已保存的回顾和已发出的聊天消息仍会保留。'))return;
+    try{await relay().request('/emoi/workspace/family/notes/'+encodeURIComponent(item.source_id),{method:'DELETE'});await refresh()}
+    catch(error){timelineStatus.textContent=error.message}
+   }));
    list.append(row);
   }
   sync();

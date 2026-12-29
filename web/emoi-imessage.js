@@ -943,6 +943,37 @@ function songCard(bubble,song){
  };
  bubble.append(play,audio,link,state);
 }
+// AionsHome chatroom.js 062c713, MIT. Use Émoi identity and message actions.
+function crBubbleParts(raw, isUser = false) {
+  const text = raw || '';
+  if (isUser) {
+    return window.ChatroomMarkdown?.splitUserBubbleParts
+      ? window.ChatroomMarkdown.splitUserBubbleParts(text)
+      : text.split(/\n+/).map(part => part.trim()).filter(Boolean);
+  }
+  return text.trim() ? [text] : [];
+}
+
+function crMessageContentItems(raw, isUser = false) {
+  const items = [];
+  const monologueRe = /[\[【]心里嘀咕[：:]\s*([^\]】]+?)[\]】]/g;
+  for (const part of crBubbleParts(raw, isUser)) {
+    let last = 0;
+    let match;
+    monologueRe.lastIndex = 0;
+    while ((match = monologueRe.exec(part)) !== null) {
+      const before = part.slice(last, match.index).trim();
+      if (before) items.push({ type: 'bubble', text: before });
+      const thought = (match[1] || '').trim();
+      if (thought) items.push({ type: 'monologue', text: thought });
+      last = monologueRe.lastIndex;
+    }
+    const tail = part.slice(last).trim();
+    if (tail) items.push({ type: 'bubble', text: tail });
+  }
+  return items;
+}
+
 function messageBubble(msg,members,showName,registerURL,joinCall,answerCard){
  const row=document.createElement('article');row.className='ep-im-row ep-im-'+(msg.author==='human'?'mine':'theirs');
  if(msg.author==='contact'&&showName&&msg.attachment?.kind!=='routine_reminder'){
@@ -1214,11 +1245,18 @@ function messageBubble(msg,members,showName,registerURL,joinCall,answerCard){
   }
   if(msg.text&&msg.text!==msg.attachment.transcript&&msg.text!=='['+mediaLabels[msg.attachment.kind]+']'
       )bubble.append(document.createElement('br'),withoutEmoji(msg.text));
- }else if(msg.author==='contact'){
-  const lines=withoutEmoji(msg.text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-  bubble.textContent=lines.shift()||'';row.append(bubble);
-  for(const line of lines){
-   const next=document.createElement('div');next.className='ep-im-bubble';next.textContent=line;row.append(next);
+ }else if(window.ChatroomMarkdown){
+  const parts=crMessageContentItems(withoutEmoji(msg.text||''),msg.author==='human');
+  for(const [index,part] of parts.entries()){
+   const node=index?document.createElement('div'):bubble;
+   node.classList.add('ep-im-bubble','em-room-text');
+   if(part.type==='monologue')node.classList.add('em-room-thought');
+   node.innerHTML=window.ChatroomMarkdown.render(part.text,{chatParagraphs:true});
+   for(const link of node.querySelectorAll('a')){
+    if(!/^https?:\/\//i.test(link.getAttribute('href')||''))link.replaceWith(link.textContent);
+    else link.target='_blank';
+   }
+   row.append(node);
   }
  }else bubble.textContent=withoutEmoji(msg.text||'');
  if(!bubble.parentNode)row.append(bubble);
@@ -1298,7 +1336,7 @@ function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,
  wallpaper.textContent='更换聊天背景';
  options.append(pin,wallpaper);
  if(['contact','group'].includes(kind)&&window.EmoiWhisperDevice){
-  const privateMode=button('密语时刻','info',()=>{options.close();window.EmoiWhisperDevice.open()},'ep-home-control');
+  const privateMode=button('密语时刻','info',()=>{options.close();window.EmoiWhisperDevice.open(conversationId)},'ep-home-control');
   privateMode.textContent='密语时刻';options.append(privateMode);
  }
  let sceneChip=null;
@@ -1476,6 +1514,10 @@ function renderIntimacyPreviewCard(container, card) {
    finally{toggle.disabled=false}
   };
   options.append(toggle,description);
+ }
+ if(endpoint&&kind==='contact'){
+  const daily=button('日常与现实感知','info',()=>{options.close();window.EmoiReality.daily(conversationId,item.name)},'ep-home-control');
+  daily.textContent='日常与现实感知';options.append(daily);
  }
  options.append(closeOptions);root.append(options);
  const openOptions=()=>{options.showModal();void loadFamilySettings?.()};
@@ -1749,7 +1791,7 @@ function renderIntimacyPreviewCard(container, card) {
  const streamController=new AbortController();
  const removal=new MutationObserver(()=>{
   if(isOpen())return;
-  haltGroupSpeech();streamController.abort();
+  haltGroupSpeech();streamController.abort();window.EmoiWhisperDevice?.leave(conversationId);
   history.querySelectorAll('audio').forEach(audio=>{audio.pause();audio.removeAttribute('src');audio.load()});
   removal.disconnect();modeObserver.disconnect();clearTimeout(timer);clearTimeout(typingTimer);clearInterval(keyboardTimer);clearDraft();
   viewport?.removeEventListener('resize',checkKeyboard);
@@ -1840,7 +1882,8 @@ function renderIntimacyPreviewCard(container, card) {
  }
  if(endpoint&&window.EmoiRelay?.enabled&&(kind==='contact'||members.length)){
   if(sceneChip)picker.append(pickerButton('亲密玩法','heart',()=>{setPicker(false);openScene()},'sticker'));
-  if(window.EmoiWhisperDevice)picker.append(pickerButton('密语时刻','info',()=>{setPicker(false);window.EmoiWhisperDevice.open()},'audio'));
+  if(endpoint&&kind==='contact')picker.append(pickerButton('日常与现实感知','info',()=>{setPicker(false);window.EmoiReality.daily(conversationId,item.name)},'audio'));
+  if(window.EmoiWhisperDevice)picker.append(pickerButton('密语时刻','info',()=>{setPicker(false);window.EmoiWhisperDevice.open(conversationId)},'audio'));
   picker.append(pickerButton('虚拟转账','heart',showTransfer,'location'));
  }
  if(kind==='group'&&endpoint&&window.EmoiRelay?.enabled&&window.EmoiChatTools){
@@ -2060,6 +2103,7 @@ function renderIntimacyPreviewCard(container, card) {
    try{
     await relay.replyEvents(endpoint.replace(/\/messages$/,'/reply-events'),state=>{
      if(!isOpen())return;
+     window.EmoiWhisperDevice?.event(conversationId,state);
      const hadPreview=!streaming.hidden;
      showPreview(state.preview);
      if(state.group_progress){groupProgress=state.group_progress;replying=true;updateSend()}
@@ -2067,6 +2111,7 @@ function renderIntimacyPreviewCard(container, card) {
     },streamController.signal);
    }catch{if(isOpen())showPreview(null)}
    if(streamController.signal.aborted)return;
+   window.EmoiWhisperDevice?.offline(conversationId);
    await new Promise(resolve=>setTimeout(resolve,2200));
   }
  }
@@ -2580,7 +2625,7 @@ function renderIntimacyPreviewCard(container, card) {
     }
     const {nonce,attachment:uploaded}=pendingRequest;
     const answer=await window.EmoiRelay.request(endpoint,{method:'POST',
-     body:JSON.stringify({text,nonce,attachment:uploaded,quote_id:quote?.id,voice_reply:voice,delay_reply:replyDelay(),wait_keyboard:keyboardMode()}),timeout:media?.kind==='voice'?60000:30000});
+     body:JSON.stringify({text,nonce,device_request:window.EmoiWhisperDevice?.prepare(conversationId),attachment:uploaded,quote_id:quote?.id,voice_reply:voice,delay_reply:replyDelay(),wait_keyboard:keyboardMode()}),timeout:media?.kind==='voice'?60000:30000});
     pendingRequest=null;sentCount++;
     const row=answer.message;
     if(startedFromStory)storyTurns.add(row.id);

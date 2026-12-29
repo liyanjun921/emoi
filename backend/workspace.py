@@ -65,6 +65,12 @@ def now():
 def init(path):
     with sqlite3.connect(path) as c:
         c.executescript("""
+        -- AionsHome family_events.py storage, scoped to owner check-ins.
+        CREATE TABLE IF NOT EXISTS family_user_events (
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL, source_id TEXT NOT NULL UNIQUE,
+            metadata TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_family_user_events_created ON family_user_events(created_at DESC);
         CREATE TABLE IF NOT EXISTS emoi_workspace (
           id TEXT PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL,
           title TEXT NOT NULL, content TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
@@ -220,6 +226,11 @@ def view(row):
 def family_timeline(c, since, until, zone):
     floor, ceiling = since.isoformat(), until.isoformat()
     items = home_kitchen.family_events(c, floor)
+    for source, raw, stamp in c.execute("""SELECT source_id,metadata,created_at FROM family_user_events
+            WHERE kind='daily_note' AND created_at>=? AND created_at<?""", (since.timestamp(), until.timestamp())):
+        note = json.loads(raw)
+        items.append({"kind":"daily_note", "source_id":source, "timestamp":stamp,
+                      "title":note["title"], "detail":note["detail"], "attachments":[]})
     items.extend(home_trips.events(c, floor))
     items.extend(home_trip_memories.events(c, since.astimezone(zone).date(),
                                           until.astimezone(zone).date() - timedelta(days=1), zone))
@@ -1025,6 +1036,37 @@ def register(app, relay):
         with db() as c:
             items = family_timeline(c, since, until, local)
         return {"items": items, "start": first.isoformat(), "end": last.isoformat(), "zone": local.key}
+
+    @app.post("/emoi/workspace/family/notes")
+    async def add_family_note(request: Request):
+        relay["check_auth"](request)
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(422, "请填写生活动态")
+        title, detail = body.get("title"), body.get("detail", "")
+        if (not isinstance(title, str) or not 1 <= len(title.strip()) <= 80 or
+                not isinstance(detail, str) or len(detail) > 240):
+            raise HTTPException(422, "标题限 80 字，详情限 240 字")
+        try:
+            source = str(uuid.UUID(str(body.get("id"))))
+        except ValueError:
+            raise HTTPException(422, "动态编号无效") from None
+        payload = json.dumps({"title":title.strip(),"detail":detail.strip()}, ensure_ascii=False)
+        with db() as c:
+            added = c.execute("""INSERT OR IGNORE INTO family_user_events
+                (id,kind,source_id,metadata,created_at) VALUES(?,'daily_note',?,?,?)""",
+                ("family_" + uuid.uuid4().hex, source, payload, datetime.now(timezone.utc).timestamp())).rowcount
+            if not added and not c.execute("""SELECT 1 FROM family_user_events
+                    WHERE source_id=? AND kind='daily_note' AND metadata=?""", (source,payload)).fetchone():
+                raise HTTPException(409, "动态编号已使用")
+        return {"id":source, "created":bool(added)}
+
+    @app.delete("/emoi/workspace/family/notes/{source}")
+    async def remove_family_note(source: uuid.UUID, request: Request):
+        relay["check_auth"](request)
+        with db() as c:
+            c.execute("DELETE FROM family_user_events WHERE kind='daily_note' AND source_id=?", (str(source),))
+        return {"ok":True}
 
     @app.post("/emoi/workspace/family/recaps")
     async def save_family_recap(request: Request):
