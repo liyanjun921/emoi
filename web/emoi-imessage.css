@@ -397,3 +397,32 @@ button.ep-im-quote { display:block; padding:.25rem .6rem; margin-bottom:.3rem; }
  padding: .35rem .75rem;
 }
 .ep-im-scene-caption { font-size: .68rem; opacity: .75; }
+
+/* Message · AionsHome control sheet and daily sharing */
+.ep-im-bubble.em-room-text{white-space:normal;overflow-wrap:anywhere}
+.em-room-text :is(p,ul,ol,pre,blockquote,h1,h2,h3){margin:.45em 0;font-size:inherit}
+.em-room-text :first-child{margin-top:0}
+.em-room-text :last-child{margin-bottom:0}
+.em-room-text :is(ul,ol){padding-left:1.35em}
+.em-room-text :is(ul,ol) li{list-style:revert}
+.em-room-text pre{overflow:auto;white-space:pre-wrap}
+.em-room-text a{color:inherit;text-decoration:underline}
+.em-room-text blockquote{border-left:2px solid currentColor;padding-left:10px}
+.em-room-text.em-room-thought{font-size:.87em;opacity:.84;font-style:italic}
+.ep-whisper-device,.em-daily{color:#203b57;max-width:min(94vw,520px);max-height:88dvh;overflow:auto}
+.em-device-list{display:grid;gap:10px;margin:16px 0}
+.em-device-list button.ep-space-action{text-align:left;padding:15px;font-weight:600;display:block;width:100%;height:auto}
+.em-device-list small,.em-permission small{display:block;font-weight:400;font-size:12px;opacity:.78;margin-top:5px}
+body .ep-whisper-device.has-device[open]{display:flex;flex-direction:column;width:min(100vw,600px);height:92dvh!important;max-height:94dvh;padding:0!important;overflow:hidden}
+.ep-whisper-device iframe{width:100%;min-height:0;flex:1;border:0;background:#fff8fb}
+.em-device-bar,.em-device-dock,.em-daily-links,.em-permission{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:space-between}
+.em-device-bar,.em-device-proposal,.ep-whisper-device [role=alert]{padding:8px 14px}
+.em-device-dock:not([hidden]){position:fixed;right:12px;top:max(88px,env(safe-area-inset-top));z-index:2147483600;background:#f4f8fe;border-radius:20px;padding:4px;box-shadow:0 4px 18px #33587724}
+.em-device-dock[hidden]{display:none}
+.em-device-bar button:last-child,.em-device-dock button:last-child{color:#fff;background:#a72a51}
+.em-device-proposal code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:14vh;overflow:auto;margin:6px 0}
+.em-daily h3{margin:14px 0 8px;font-size:15px}
+.em-daily p{white-space:pre-line;overflow-wrap:anywhere}
+.em-daily select{border:1px solid #afc6dc;border-radius:12px;background:white;padding:8px;color:#203b57}
+.em-permission{padding:8px 0;border-bottom:1px solid #38577522;font-size:14px}
+.em-permission span{flex:1}

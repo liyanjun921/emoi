@@ -102,7 +102,8 @@ def test_message_at(width, server, browser):
     page.locator(".ep-im-peer").click()
     page.get_by_role("button",name="密语时刻").click()
     expect(page.get_by_role("dialog",name="密语时刻").get_by_text("此浏览器无法扫描 BLE",exact=False)).to_be_visible()
-    expect(page.get_by_role("button",name="选择设备")).to_be_disabled()
+    for label in ("SOSEXY", "SVAKOM SL278H", "ANKNI MX"):
+        expect(page.get_by_role("button",name=label)).to_be_visible()
     page.get_by_role("button",name="关闭面板").click()
     if width > 500:
         page.get_by_role("navigation", name="信息导航").get_by_role("button", name="信息", exact=True).click()

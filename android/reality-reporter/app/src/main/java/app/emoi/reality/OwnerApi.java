@@ -52,6 +52,19 @@ final class OwnerApi {
         return value;
     }
 
+    HttpURLConnection replyEvents(String room) throws IOException {
+        var stream = (HttpURLConnection) URI.create(base + "/emoi/v2/conversations/" + id(room)
+                + "/reply-events").toURL().openConnection();
+        stream.setInstanceFollowRedirects(false);
+        stream.setConnectTimeout(8000);
+        stream.setReadTimeout(150000);
+        stream.setUseCaches(false);
+        stream.setRequestProperty("Authorization", "Bearer " + token);
+        stream.setRequestProperty("Accept", "text/event-stream");
+        stream.setRequestProperty("Accept-Encoding", "identity");
+        return stream;
+    }
+
     JSONObject request(String method, String path, JSONObject body) throws Exception {
         if (!path.startsWith("/") || path.startsWith("//")) throw new IllegalArgumentException("无效的服务器路径。");
         var connection = (HttpURLConnection) URI.create(base + path).toURL().openConnection();

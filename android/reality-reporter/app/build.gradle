@@ -8,11 +8,31 @@ android {
         applicationId 'app.emoi.reality'
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName '1.1'
+        versionCode 3
+        versionName '1.2'
+    }
+    buildTypes {
+        debug { applicationIdSuffix ".preview98" }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+// Only package the local controls. Never expose AionBle to a remote page.
+def deviceAssets = layout.buildDirectory.dir("generated/whisperAssets")
+tasks.register("copyWhisperAssets", Sync) {
+    from('../../../web') {
+        include 'aionshome/toy-*', 'aionshome/emoi-bridge.js', 'aionshome/LICENSE'
+        include 'emoi-whisper-device.js', 'emoi-imessage.css'
+    }
+    into(deviceAssets)
+}
+android.sourceSets.main.assets.srcDir(deviceAssets)
+tasks.named("preBuild").configure { dependsOn("copyWhisperAssets") }

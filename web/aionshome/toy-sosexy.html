@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#fff7fa">
+  <title>SOSEXY · 独立控制</title>
+  <link rel="stylesheet" href="./toy-pages.css?v=98">
+</head>
+<body class="toy-page toy-control-page toy-sosexy-page">
+  <header class="toy-topbar">
+    <a class="toy-icon-button" href="#" data-toy-return aria-label="返回聊天">‹</a>
+    <div>
+      <p class="toy-eyebrow">CLASSIC PRESETS</p>
+      <h1>SOSEXY</h1>
+    </div>
+    <button class="toy-switch-link" id="toySwitchLink" type="button" data-switch-profile="">更换玩具</button>
+  </header>
+
+  <main class="toy-shell toy-control-shell">
+    <section class="toy-connection-card" aria-labelledby="sosexyConnectionTitle">
+      <div class="toy-device-mark toy-device-mark--sosexy" aria-hidden="true">✦</div>
+      <div class="toy-connection-copy">
+        <p class="toy-section-kicker">SOSEXY · 旧玩具</p>
+        <h2 id="sosexyConnectionTitle"><span class="toy-status-dot"></span><span id="toyConnectionState">未连接</span></h2>
+        <p id="toyConnectionDetail">连接后即可使用九档预设</p>
+      </div>
+      <button class="toy-primary-button" id="toyConnectButton" type="button">连接</button>
+    </section>
+
+    <section class="toy-panel">
+      <div class="toy-panel-heading">
+        <div><p class="toy-section-kicker">MY PRESETS</p><h2>九种心跳</h2></div>
+        <span class="toy-muted-label">轻触运行 · 齿轮编辑</span>
+      </div>
+      <div class="toy-preset-grid" id="sosexyPresetGrid" aria-live="polite"></div>
+    </section>
+
+    <section class="toy-panel"><label><input type="checkbox" id="sosexyAi"> 允许 AI 切换预设</label>
+      <p class="toy-control-note">仅本次会话。请先检查九档设置，手动操作会收回控制权。</p></section>
+    <details class="toy-log-panel">
+      <summary>连接与操作记录 <span>展开</span></summary>
+      <div class="toy-log" id="toyLog" aria-live="polite"><p>等待连接…</p></div>
+    </details>
+  </main>
+
+  <div class="toy-stop-dock">
+    <button class="toy-stop-button" id="toyStopAllButton" type="button" disabled><span aria-hidden="true">■</span> 全部停止</button>
+  </div>
+
+  <div class="toy-sheet-backdrop" id="sosexyEditor" hidden>
+    <section class="toy-sheet" role="dialog" aria-modal="true" aria-labelledby="sosexyEditorTitle">
+      <div class="toy-sheet-handle"></div>
+      <div id="sosexyEditorContent"></div>
+    </section>
+  </div>
+
+  <script src="./emoi-bridge.js?v=98"></script>
+  <script src="./toy-navigation.js?v=98"></script>
+  <script src="./toy-sosexy-protocol.js?v=98"></script>
+  <script src="./toy-sosexy.js?v=98"></script>
+</body>
+</html>

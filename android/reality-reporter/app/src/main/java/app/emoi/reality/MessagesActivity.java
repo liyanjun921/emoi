@@ -25,6 +25,38 @@ public final class MessagesActivity extends NativeScreen {
     private static final String CHAT = "/emoi/v2/conversations";
     private static final int DICTATION = 12;
     private OwnerApi api;
+    private WhisperPanel panel;
+    private static final int BLUETOOTH_REQUEST = 97;
+    private String permissionRoom;
+
+    private void closePanel() {
+        if (panel != null) panel.close();
+        panel = null;
+    }
+
+    private void controls() {
+        if (!visible || conversation == null) return;
+        if (panel != null) { panel.open(); return; }
+        String[] permissions = android.os.Build.VERSION.SDK_INT >= 31
+                ? new String[]{android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN}
+                : new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION};
+        for (String permission : permissions) {
+            if (checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                permissionRoom = conversation;
+                requestPermissions(permissions, BLUETOOTH_REQUEST);
+                return;
+            }
+        }
+        panel = new WhisperPanel(this, api, conversation, this::closePanel);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != BLUETOOTH_REQUEST || conversation == null || !conversation.equals(permissionRoom)) return;
+        permissionRoom = null;
+        if (results.length > 0 && java.util.Arrays.stream(results).allMatch(v -> v == 0)) controls();
+        else status.setText("未授权蓝牙扫描。旧版 Android 扫描需要定位权限。");
+    }
     private final Map<String, String> names = new HashMap<>();
     private final Map<String, Draft> drafts = new HashMap<>();
     private final Map<String, JSONObject> timeline = new LinkedHashMap<>();
@@ -59,11 +91,13 @@ public final class MessagesActivity extends NativeScreen {
     }
 
     @Override protected void onStop() {
+        closePanel();
         main.removeCallbacks(poll);
         super.onStop();
     }
 
     @Override public void onBackPressed() {
+        if (panel != null) { closePanel(); return; }
         if (conversation != null) leaveRoom(); else super.onBackPressed();
     }
 
@@ -154,12 +188,12 @@ public final class MessagesActivity extends NativeScreen {
             }
             String heading = title;
             button(rows, ("group".equals(row.optString("kind")) ? "群聊 · " : "") + heading,
-                    () -> room(id, heading));
+                    () -> room(id, heading, "direct".equals(row.optString("kind"))));
         }
         status.setText(rows.getChildCount() == 0 ? "请先在 Émoi 创建联系人或群聊。" : "已同步私聊和群聊");
     }
 
-    private void room(String id, String title) {
+    private void room(String id, String title, boolean direct) {
         conversation = id;
         polling = sending = paged = false;
         rendered = oldest = lastLatest = null;
@@ -169,6 +203,10 @@ public final class MessagesActivity extends NativeScreen {
         page.addView(controls);
         button(controls, "返回信息", this::leaveRoom);
         older = button(controls, "加载更早消息", () -> load(true));
+        if (direct) button(controls, "日常", () -> {
+            closePanel();
+            startActivity(new Intent(this, DailyActivity.class).putExtra("room", id).putExtra("name", title));
+        });
         older.setEnabled(false);
         history = new ScrollView(this);
         items = scroll(history);
@@ -184,12 +222,14 @@ public final class MessagesActivity extends NativeScreen {
         page.addView(actions);
         button(actions, "语音输入", this::startDictation);
         send = button(actions, "发送", this::sendMessage);
+        button(actions, "密语时刻", this::controls);
         main.removeCallbacks(poll);
         main.post(poll);
     }
 
     private void leaveRoom() {
         if (sending) return;
+        closePanel();
         String text = composer.getText().toString().trim();
         Draft previous = drafts.get(conversation);
         if (text.isEmpty()) drafts.remove(conversation);
@@ -330,8 +370,14 @@ public final class MessagesActivity extends NativeScreen {
         send.setEnabled(false);
         composer.setEnabled(false);
         status.setText("正在发送…");
+        if (panel != null) panel.prepare(grant -> submit(id, draft, grant));
+        else submit(id, draft, null);
+    }
+
+    private void submit(String id, Draft draft, JSONObject grant) {
+        if (!id.equals(conversation) || isDestroyed()) return;
         OwnerApi owner = api;
-        run(() -> owner.request("POST", messagesUrl(id), new JSONObject()
+        run(() -> owner.request("POST", messagesUrl(id), new JSONObject().put("device_request", grant)
                 .put("text", draft.text()).put("nonce", draft.nonce()).put("delay_reply", true)), result -> {
             drafts.remove(id, draft);
             sending = false;

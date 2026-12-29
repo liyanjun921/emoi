@@ -23,6 +23,9 @@ async function beat(){
  inFlight=true;lastBeat=Date.now();const key=prefKey();
  try{
   const detail=await battery();
+  if(localStorage.getItem(prefKey()+':orientation:'+id)==='yes'&&screen.orientation?.type){
+   detail.posture=screen.orientation.type.startsWith('landscape')?'landscape':'portrait';
+  }
   if(document.hidden||!relay()?.enabled||key!==prefKey()||selected()!==id)return;
   await relay().json(path+'/'+encodeURIComponent(id),'PATCH',detail);
   changed();
@@ -203,6 +206,14 @@ function open(u,host){
  const explanation=make('p','ep-reality-hint','共享期间仅在 Émoi 前台更新约一公里精度的最后位置。登录同一 Émoi 账号的设备可以查看或停止。');
  locate.append(explanation,span,start);
  card.append(message,list,refresh,share,locate);host.append(card);
+ const orientation=make('label','ep-reality-hint',' 同步横竖屏方向（需开启本设备活动记录）');
+ const orientationCheck=make('input');orientationCheck.type='checkbox';orientation.prepend(orientationCheck);
+ orientationCheck.onchange=()=>{
+  const key=prefKey()+':orientation:'+selected();
+  if(orientationCheck.checked)localStorage.setItem(key,'yes');else localStorage.removeItem(key);
+  lastBeat=0;void beat();
+ };
+ orientation.hidden=true;card.append(orientation);
  const updateActivity=deviceActivity(make,card,refreshDevices);
  locate.onsubmit=async event=>{
   event.preventDefault();if(start.disabled)return;
@@ -243,6 +254,8 @@ function open(u,host){
    if(generation!==ticket||!card.isConnected)return;
    updateActivity(devices);
    currentDevice=devices.find(device=>device.id===id);share.hidden=!currentDevice;
+   orientation.hidden=!currentDevice?.activity_enabled||!screen.orientation?.type;
+   orientationCheck.checked=localStorage.getItem(prefKey()+':orientation:'+id)==='yes';
    locate.hidden=!currentDevice||!!currentDevice.location;
    list.replaceChildren();
    for(const device of devices){
@@ -320,5 +333,55 @@ function open(u,host){
  redraw();
  window.EmoiSensors?.mountCamera(u,host);
 }
-window.EmoiReality={open};
+function daily(cid,name){
+ const dialog=document.createElement('dialog');dialog.className='ep-edit-dialog ep-im-tool em-daily';
+ dialog.setAttribute('aria-label','日常与现实感知');
+ const base='/emoi/v2/conversations/'+encodeURIComponent(cid);
+ function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
+ function button(text,run){const b=node('button',text);b.type='button';b.className='ep-space-action';b.onclick=run;return b}
+ const note=node('p','正在读取…'),body=node('section',''),links=node('div','');
+ note.setAttribute('role','status');links.className='em-daily-links';
+ for(const [id,text] of [['world','同步设备'],['routine','日程监督'],['family','记下此刻']])
+  links.append(button(text,()=>{dialog.close();window.EmoiUiMode.openApp(id)}));
+ dialog.append(node('h2',name+' · 日常与现实感知'),node('p','现实感知默认关闭。允许后，普通私聊会把最近同步的设备摘要交给该联系人的模型。群聊、通话和亲密玩法不附带设备摘要。'),links,note,body,button('关闭',()=>dialog.close()));
+ document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ let busy=false;
+ async function refresh(){
+  const data=await relay().request(base+'/daily-context');
+  const path='/emoi/v2/contacts/'+encodeURIComponent(data.contact)+'/capabilities';
+  const {entries}=await relay().request(path);
+  const family=await relay().request(base+'/family-context');
+  if(!dialog.open)return;
+  body.replaceChildren(node('h3','当前可参考的日常'));
+  const lines=[...data.reality,...(data.schedule?.active||[]).map(r=>'正在安排 · '+r.title),
+   ...(data.schedule?.upcoming||[]).map(r=>r.start+' · '+r.title),...data.family.map(r=>r.date+' · '+r.title+(r.detail?' · '+r.detail:''))];
+  body.append(node('p',lines.join('\n')||'暂无可共享资料。可先同步设备，或开启家庭动态和作息共享。'));
+  const duration=node('select','');duration.setAttribute('aria-label','感知授权时长');
+  for(const [seconds,label] of [[3600,'1 小时'],[86400,'1 天'],[604800,'7 天'],[0,'持续至撤销']])duration.append(new Option(label,seconds));
+  body.append(node('h3','现实感知授权'),duration);
+  for(const row of entries.filter(r=>r.feature==='reality')){
+   const enabled=row.effect==='allow'&&!row.expired;
+   const label=enabled?'撤销':'允许';
+   const box=node('div','');box.className='em-permission';
+   const description=node('span',row.action);
+   if(enabled&&row.expires_at)description.append(node('small',new Date(row.expires_at*1000).toLocaleString()+' 到期'));
+   box.append(description,button(label,()=>change(path+'/reality/'+row.operation,
+    {revision:row.revision,effect:enabled?'deny':'allow',valid_for:enabled?null:(Number(duration.value)||null)})));
+   body.append(box);
+  }
+  body.append(node('p','应用和活动需在设备上另行开启。位置仅取限时共享期间的新鲜坐标，精度约一公里。授权覆盖此账号已同步的设备。'),
+    button(family.enabled?'关闭家庭动态参考':'开启家庭动态参考',()=>change(base+'/family-context',{enabled:!family.enabled})),
+    button('刷新预览',()=>refresh().catch(failed)));
+  note.textContent='';
+ }
+ function failed(error){note.textContent=error.message}
+ async function change(url,payload){
+  if(busy)return;busy=true;body.inert=true;
+  try{await relay().json(url,'PUT',payload);await refresh()}
+  catch(error){failed(error)}
+  finally{busy=false;body.inert=false}
+ }
+ refresh().catch(failed);
+}
+window.EmoiReality={open,daily};
 })();
