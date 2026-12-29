@@ -129,8 +129,19 @@ if mode == 'prepare':
     overlay.write_text(json.dumps({'services':{'emoi':{'image':tag}}}))
     build = source/'Dockerfile.upgrade'
     build.write_text('FROM '+rollback+'\nWORKDIR /app\nCOPY backend backend\nCOPY examples examples\nCOPY web web\nCOPY scripts scripts\nCOPY docs docs\nCOPY LICENSE NOTICE README.md ./\nRUN python -c "import cryptography;from cryptography.fernet import Fernet;print(cryptography.__version__)"\n')
-    (source/'Dockerfile.upgrade.dockerignore').write_text((source/'.dockerignore').read_text()+'\nbackend/vendor/open_watch_cinema\n')
-    run('docker','build','--network=none','--pull=false','-f',str(build),'-t',tag,str(source))
+    # Classic Docker reads .dockerignore only. Never overlay the bundled stock
+    # cinema on the fork already installed and checked in the base image.
+    ignore = source / '.dockerignore'
+    previous = ignore.read_bytes()
+    exclusions = previous + b'\nbackend/vendor/open_watch_cinema\n'
+    (source/'Dockerfile.upgrade.dockerignore').write_bytes(exclusions)
+    try:
+        ignore.write_bytes(exclusions)
+        sp.run(['docker','build','--network=none','--pull=false','-f',str(build),'-t',tag,str(source)],check=True)
+    finally:
+        ignore.write_bytes(previous)
+    run('docker','run','--rm','--network','none','--entrypoint','grep',tag,
+        '-q','fork_commit=3b5f49e9fd0f3021b08777a952ca7a57728594bd','/app/backend/vendor/open_watch_cinema/SOURCE_COMMIT')
     print('Built candidate',tag)
     with tempfile.TemporaryDirectory(dir=here) as temp:
         folder = Path(temp)
