@@ -720,6 +720,7 @@ app.add_middleware(
     allow_origins=ALLOW_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Range", "Accept-Ranges", "ETag", "X-Open-Watch-Frame-Metadata"],
 )
 
 
@@ -1227,7 +1228,7 @@ try:
 except ImportError:
     from emoi_cinema import register as register_cinema
     from emoi_cinema_companion import register as register_cinema_companion
-register_cinema(app, globals())
+cinema_bridge = register_cinema(app, globals())
 cinema_runtime = register_cinema_companion(app, globals())
 try:
     from .speech import register as register_speech

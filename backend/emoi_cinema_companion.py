@@ -44,14 +44,14 @@ def register(app, relay):
 
     @app.get('/emoi/cinema/guests')
     async def guests(request: Request):
-        relay['check_auth'](request)
+        relay['cinema_bridge']['check_auth'](request, 'cinema:read')
         with connection(path) as db:
             rows = db.execute('SELECT room_id,agent,enabled FROM emoi_cinema_guests WHERE enabled=1').fetchall()
         return {'guests': [dict(r) for r in rows]}
 
     @app.post('/emoi/cinema/guests')
     async def set_guests(request: Request):
-        relay['check_auth'](request)
+        relay['cinema_bridge']['check_owner_auth'](request)
         body = await request.json()
         agents = body.get('agents') if isinstance(body, dict) else None
         if not isinstance(agents, list) or len(agents) > 2 or any(a not in {'gpt', 'claude'} for a in agents) or len(set(agents)) != len(agents):

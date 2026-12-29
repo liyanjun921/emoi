@@ -2,6 +2,7 @@
 (()=>{'use strict';
 const $=(q,r=document)=>r.querySelector(q),el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 const btn=(label,fn,cls='soft-button')=>{const n=el('button',cls,label);n.type='button';n.onclick=fn;return n};
+let sharedClient=null,playerControl=null,sharedNotebook=null,stopEvents=null;
 let ctx,root,epoch=0,poll=null,media=[],selected=null,room=null,rooms=[],guests=[],messages=[],video=null,lastPost=0,posting=Promise.resolve(),subtitleUrl=null,archiveSeen=new Set(),lastSeen=0;
 let notebook=null,marksPane=null,pendingMark=null,mediaLoaded=false,recordsLoaded=false;
 const api=(path,options)=>ctx.relay.request('/emoi/cinema'+path,options);
@@ -12,7 +13,7 @@ const progressKey=m=>m.size+':'+m.modifiedAt;
 const ready=m=>localStorage.getItem(readyKey(m))==='yes';
 const action=(promise)=>Promise.resolve().then(promise).catch(e=>ctx.toast(e.message));
 
-function leave(){epoch++;clearInterval(poll);poll=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root=null;notebook=null;marksPane=null;pendingMark=null}
+function leave(){stopEvents?.();stopEvents=null;sharedNotebook?.dispose();sharedNotebook=null;playerControl?.dispose();playerControl=null;sharedClient?.close();sharedClient=null;epoch++;clearInterval(poll);poll=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root=null;notebook=null;marksPane=null;pendingMark=null}
 
 function render({host,toolbar,relay,toast}){leave();ctx={relay,toast};$('#pageAdd').hidden=true;toolbar.replaceChildren();root=el('div','cinema-page');host.append(root);$('#pageFoot').textContent='本机私人片库 · 观影资料按播放头解锁 · 已结束房间只读';
  media=[];mediaLoaded=recordsLoaded=false;notebook=movieNotebook(host);
@@ -24,22 +25,61 @@ function render({host,toolbar,relay,toast}){leave();ctx={relay,toast};$('#pageAd
   openPendingMark();
   if(video?.readyState>=1&&video.paused&&video.currentTime===0)video.onloadedmetadata?.();
  }).catch(error=>{if(notebook===diary)toast(error.message)});
- const current=epoch;root.append(el('p','cinema-hint','正在连接本机影院…'));action(async()=>{const status=await api('/status');if(current!==epoch)return;if(!status.connected){root.replaceChildren(el('p','cinema-hint','影院侧服务尚未启动。请使用包含 Node 24 与 FFmpeg 的 Émoi 运行端；影片保存在该运行端的私人持久目录。'));return}await refresh();poll=setInterval(()=>{if(!document.hidden&&root)refreshRoom().catch(()=>{})},3500)});
+ const current=epoch;root.append(el('p','cinema-hint','正在连接本机影院…'));action(async()=>{const status=await api('/status');if(current!==epoch)return;if(!status.connected){root.replaceChildren(el('p','cinema-hint','影院侧服务尚未启动。请使用包含 Node 24 与 FFmpeg 的 Émoi 运行端；影片保存在该运行端的私人持久目录。'));return}sharedClient=relay.cinemaClient();await refresh();if(current!==epoch)return;stopEvents=sharedClient.events(async event=>{if(!root)return;if(event.type==='room'||event.type==='reconnected'||event.type==='ready')await refresh();else if(!event.roomId||event.roomId===room?.id)await refreshRoom()})});
  const dialog=$('#workspaceDialog');
  dialog.addEventListener('close',()=>{if(!dialog.open)leave()},{once:true});
 }
 
 async function refresh(){const current=epoch;
- const [library,sessions,settings]=await Promise.all([api('/api/media'),api('/api/rooms'),api('/guests')]);if(current!==epoch)return;
+ const beforeRoom=room?.id,beforeMedia=selected?.id,beforeStatus=room?.status,beforeLibrary=JSON.stringify(media);const [library,sessions,settings]=await Promise.all([api('/api/media'),api('/api/rooms'),api('/guests')]);if(current!==epoch)return;
  media=library.items;rooms=sessions.rooms;guests=settings.guests.filter(g=>g.room_id===sessions.activeRoom?.id).map(g=>g.agent);
  if(sessions.activeRoom)room=sessions.activeRoom;else if(room?.status==='active')room=null;
  selected=media.find(m=>m.id===(room?.mediaId||selected?.id))||media[0]||null;
  if(room?.status==='ended'&&room.mediaId!==selected?.id){room=null;messages=[];archiveSeen.clear();lastSeen=0}
- mediaLoaded=true;draw();notebook?.refresh();openPendingMark();
+ mediaLoaded=true;if(!video||beforeRoom!==room?.id||beforeMedia!==selected?.id||beforeStatus!==room?.status||beforeLibrary!==JSON.stringify(media))draw();notebook?.refresh();openPendingMark();
  if(room)await refreshRoom();
 }
 
-function draw(position){if(!root)return;marksPane=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root.replaceChildren();const top=el('div','cinema-top'),intro=el('div','cinema-intro');intro.append(el('div','cinema-heading','把电影放进这一晚'),el('p','cinema-hint','选自己的影片，试播画面和声音，再打开房间。AI 只能收到已播放的片段。'));top.append(intro);
+function drawShare(host){
+ const panel=el('section','cinema-share'),head=el('div','cinema-share-head'),copy=el('p','cinema-hint','为同帧签发独立访问令牌。它只允许访问影院，不会暴露 Émoi 主密钥。');
+ head.append(el('h3','','与同帧共享'),btn('创建 24 小时连接',()=>action(create),'primary-button'));
+ panel.append(head,copy);
+ const status=el('p','cinema-hint','正在读取连接状态…'),reveal=el('div','cinema-share-reveal'),list=el('div','cinema-share-tokens');
+ panel.append(status,reveal,list);host.append(panel);
+ async function refresh(){
+  const result=await api('/access-tokens');
+  list.replaceChildren();
+  const rows=result.tokens||[];
+  if(!rows.length)list.append(el('p','cinema-hint','还没有签发过同帧访问令牌。'));
+  for(const item of rows){
+   const row=el('div','cinema-share-token'),meta=el('div','cinema-share-token-meta');
+   meta.append(el('strong','',item.label||'影院客户端'));
+   meta.append(el('small','',String(item.origin||'未绑定来源')+' · 到期 '+new Date(item.expiresAt).toLocaleString('zh-CN')+(item.revokedAt?' · 已撤销':'')));
+   row.append(meta);
+   if(!item.revokedAt&&new Date(item.expiresAt).getTime()>Date.now())row.append(btn('撤销',()=>action(async()=>{await api('/access-tokens/'+encodeURIComponent(item.id),{method:'DELETE'});await refresh();ctx.toast('同帧访问令牌已撤销')}),'quiet-button'));
+   list.append(row);
+  }
+  status.textContent='已登记 '+rows.length+' 个连接令牌；明文只在创建时显示一次。';
+ }
+ async function create(){
+  const issued=await post('/access-tokens',{
+   label:'同帧',
+   origin:'https://xlc-cinema-web.uzhem20.chatgpt.site',
+   scopes:['cinema:read','cinema:write'],
+   ttl_seconds:86400
+  });
+  reveal.replaceChildren();
+  reveal.append(el('strong','','请立即复制这枚令牌'));
+  const input=el('input');input.type='text';input.readOnly=true;input.value=issued.token;input.autocomplete='off';input.spellcheck=false;
+  const actions=el('div','cinema-share-actions');
+  actions.append(btn('复制令牌',async()=>{try{await navigator.clipboard.writeText(issued.token);ctx.toast('已复制，请妥善保管')}catch{prompt('请复制这枚一次性令牌',issued.token)}}));
+  actions.append(btn('隐藏明文',()=>reveal.replaceChildren(el('p','cinema-hint','令牌明文已隐藏；如未复制，需要撤销并重新签发。')),'quiet-button'));
+  reveal.append(input,actions,el('p','cinema-hint','不要把令牌发到聊天记录或公开页面。若遗失，请撤销后重新创建。'));
+  await refresh();
+ }
+ refresh().catch(e=>{status.textContent='共享连接管理暂不可用：'+e.message});
+}
+function draw(position){if(!root)return;marksPane=null;sharedNotebook?.dispose();sharedNotebook=null;playerControl?.dispose();playerControl=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root.replaceChildren();drawShare(root);const top=el('div','cinema-top'),intro=el('div','cinema-intro');intro.append(el('div','cinema-heading','把电影放进这一晚'),el('p','cinema-hint','选自己的影片，试播画面和声音，再打开房间。AI 只能收到已播放的片段。'));top.append(intro);
  const actions=el('div','cinema-actions'),input=el('input');input.type='file';input.accept='.mp4,.m4v,.webm,.mov,.mkv';input.hidden=true;input.onchange=()=>{const file=input.files?.[0];input.value='';if(file)action(()=>upload(file))};actions.append(btn('＋ 导入影片',()=>input.click()),btn('重新扫描',()=>action(refreshScan)));top.append(actions,input);root.append(top);
  const progress=el('p','cinema-progress');progress.id='cinemaProgress';root.append(progress);
  const layout=el('div','cinema-layout'),library=el('section','cinema-library'),screen=el('section','cinema-main');library.append(el('h3','','片库 · '+media.length));
@@ -313,7 +353,7 @@ function cinemaMarks(host,item,player){
  }};
 }
 
-function drawScreen(host,position){const item=selected,stage=el('div','cinema-stage');video=el('video');video.controls=true;video.playsInline=true;video.preload='metadata';video.src=ctx.relay.cinemaUrl(item.streamUrl);stage.append(video);const overlay=el('div','cinema-danmaku');stage.append(overlay);host.append(stage);
+function drawScreen(host,position){const item=selected,stage=el('div','cinema-stage');video=el('video');video.controls=true;video.playsInline=true;video.preload='metadata';video.crossOrigin='anonymous';const player=video;playerControl=CinemaBridge.attachPlayer(player,item,sharedClient,{onError:e=>{if(video===player&&root)ctx.toast(e.message)}});stage.append(video);const overlay=el('div','cinema-danmaku');stage.append(overlay);host.append(stage);
  const info=el('div','cinema-screen-head');info.append(el('h3','',item.title),el('p','cinema-hint',room?room.status==='active'?'正在共看 · '+clock(room.lastPositionMs):'只读回放 · '+clock(room.lastPositionMs):'先确认当前浏览器的画面与声音'));host.append(info);
  const controls=el('div','cinema-actions');const confirm=btn(ready(item)?'已确认可播放':'画面与声音正常 · 标记就绪',()=>{if(video.readyState<2){ctx.toast('请先试播并确认有画面和声音');return}localStorage.setItem(readyKey(item),'yes');draw();if(room)refreshRoom().catch(()=>{})});controls.append(confirm);
  if(!room||room.status==='ended')controls.append(btn('开启新场次',()=>action(openRoom),'primary-button'));
@@ -322,10 +362,10 @@ function drawScreen(host,position){const item=selected,stage=el('div','cinema-st
   if(!video||video.readyState<1){ctx.toast('影片加载后就能保存播放位置。');return}
   void notebook?.savePosition(item,Math.round(video.currentTime*1000));
  }),btn('全屏',()=>stage.requestFullscreen?.()));host.append(controls);
- if(item.subtitleTracks?.length){const cc=el('select');cc.setAttribute('aria-label','画面字幕');const none=el('option','','字幕关闭');none.value='';cc.append(none);for(const track of item.subtitleTracks){const o=el('option','',track.label||track.language||track.id);o.value=track.id;cc.append(o);const t=el('track');t.kind='subtitles';t.label=o.textContent;t.srclang=track.language||'zh';t.src=ctx.relay.cinemaUrl(track.url);video.append(t)}cc.onchange=()=>{for(const track of video.textTracks)track.mode=track.label===cc.selectedOptions[0]?.textContent?'showing':'disabled'};host.append(cc)}
+ if(item.subtitleTracks?.length){const cc=el('select');cc.setAttribute('aria-label','画面字幕');const none=el('option','','字幕关闭');none.value='';cc.append(none);for(const track of item.subtitleTracks){const o=el('option','',track.label||track.language||track.id);o.value=track.id;cc.append(o)}cc.onchange=()=>playerControl.subtitle(cc.value).catch(e=>ctx.toast(e.message));host.append(cc)}
  const local=el('input');local.type='file';local.accept='.srt,.vtt';local.hidden=true;local.setAttribute('aria-label','加载本机字幕');local.onchange=()=>action(async()=>{const file=local.files?.[0];if(!file)return;let text=await file.text();if(!text.startsWith('WEBVTT'))text='WEBVTT\n\n'+text.replace(/\r/g,'').replace(/(\d\d:\d\d:\d\d),(\d{3})/g,'$1.$2').replace(/^\d+\n(?=\d\d:\d\d:\d\d)/gm,'');if(subtitleUrl)URL.revokeObjectURL(subtitleUrl);subtitleUrl=URL.createObjectURL(new Blob([text],{type:'text/vtt'}));const track=el('track');track.kind='subtitles';track.label='本机字幕';track.srclang='zh';track.src=subtitleUrl;video.append(track);track.addEventListener('load',()=>{for(const t of video.textTracks)t.mode=t.label==='本机字幕'?'showing':'disabled'});ctx.toast('字幕只在当前设备显示，不会交给 AI')});host.append(btn('＋ 本机 SRT/VTT 字幕',()=>local.click()),local);
  marksPane=cinemaMarks(host,item,video);
- if(room)drawRoom(host);
+ if(room){drawRoom(host);sharedNotebook=CinemaNotebook.mount(host,sharedClient,()=>room,e=>ctx.toast(e.message));sharedNotebook.refresh().catch(e=>ctx.toast(e.message))}
  video.onloadedmetadata=()=>{
   const record=notebook?.forFilm(item.id);
   const resume=position??(room?.mediaId===item.id?room.lastPositionMs:
@@ -359,8 +399,8 @@ function paintMessages(){
 }
 function floatMessage(m){if(localStorage.getItem('emoi-cinema-danmaku')==='off')return;const layer=$('.cinema-danmaku',root);if(!layer)return;const bubble=el('span','',m.senderName+'：'+m.content);bubble.style.top=(6+Math.random()*65)+'%';layer.append(bubble);setTimeout(()=>bubble.remove(),8000)}
 function replayMessages(){const position=video.currentTime*1000;for(const m of messages)if(!archiveSeen.has(m.id)&&m.mediaTimeMs<=position&&m.mediaTimeMs>position-1000){archiveSeen.add(m.id);floatMessage(m)}}
-function syncPlayback(force=false){if(!room||room.status!=='active'||!video)return;const rid=room.id,at=Math.round(video.currentTime*1000),state=video.paused?'paused':'playing';lastPost=Date.now();posting=posting.catch(()=>{}).then(async()=>{if(room?.id===rid)await post(`/api/rooms/${rid}/playback`,{mediaTimeMs:at,playbackState:state})}).catch(()=>{});return posting}
-async function refreshRoom(){if(!room||!root)return;const current=epoch,id=room.id,result=await api(`/api/rooms/${id}/messages`);if(current!==epoch||room?.id!==id)return;room=result.room;const next=result.messages;for(const m of next)if(m.id>lastSeen&&lastSeen&&room.status==='active')floatMessage(m);lastSeen=Math.max(lastSeen,...next.map(x=>x.id));messages=next;paintMessages()}
+function syncPlayback(force=false){if(!room||room.status!=='active'||!video)return;const rid=room.id,at=Math.round(video.currentTime*1000),state=video.paused?'paused':'playing';lastPost=Date.now();posting=posting.catch(()=>{}).then(async()=>{if(room?.id===rid){const expectedPlayback=Object.fromEntries(['lastPositionMs','playbackState','seekVersion'].map(k=>[k,room[k]]));try{const result=await post(`/api/rooms/${rid}/playback`,{mediaTimeMs:at,playbackState:state,expectedPlayback});if(room?.id===rid)room=result.room}catch(e){await refreshRoom();throw e}}}).catch(()=>{});return posting}
+async function refreshRoom(){if(!room||!root)return;const current=epoch,rid=room.id,result=await api(`/api/rooms/${rid}/messages`);if(current!==epoch||room?.id!==rid)return;const archived=room.status!==result.room.status;room=result.room;if(archived)draw();const next=result.messages;for(const m of next)if(m.id>lastSeen&&lastSeen&&room.status==='active')floatMessage(m);lastSeen=Math.max(lastSeen,...next.map(x=>x.id));messages=next;paintMessages();await sharedNotebook?.refresh()}
 async function openRoom(){if(!selected)return;if(room?.status==='active')return;if(!ready(selected)){ctx.toast('先试播并确认画面和声音');return}const result=await post('/api/rooms/open',{mediaId:selected.id});room=result.room;messages=[];lastSeen=0;guests=[];draw();await refreshRoom()}
 async function endRoom(){if(!room||!confirm('结束这场电影并保存为只读回放？'))return;await syncPlayback(true);await post(`/api/rooms/${room.id}/end`,{mediaTimeMs:Math.round(video.currentTime*1000)});guests=[];await refresh()}
 async function openArchive(past){
