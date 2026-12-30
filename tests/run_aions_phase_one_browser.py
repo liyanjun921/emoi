@@ -343,12 +343,12 @@ def check_offline_assets(browser, server):
     page.goto(f"http://127.0.0.1:{server.server_port}/")
     page.wait_for_function("Boolean(navigator.serviceWorker.controller)", timeout=15000)
     cached = page.evaluate("""async () => {
-        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v99-'));
+        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v100-'));
         const assets = await (await caches.open(cache)).keys();
         return assets.map(request => new URL(request.url).pathname + new URL(request.url).search);
     }""")
     assert {'/aionshome/toy-sosexy.html?v=98','/aionshome/emoi-bridge.js?v=98','/emoi-whisper-device.js?v=98'} <= set(cached)
-    assert {'/emoi-phone.js?v=99','/emoi-imessage.js?v=99','/emoi-usage.js?v=99'} <= set(cached), cached
+    assert {'/emoi-phone.js?v=100','/emoi-imessage.js?v=100','/emoi-usage.js?v=99'} <= set(cached), cached
     assert {"/emoi-qq.js?v=95", "/emoi-capabilities.js?v=95", "/emoi-home-activities.js?v=95", "/emoi-family.js?v=98"} <= set(cached), cached
     assert {"/emoi-worldbooks.js?v=96.1", "/emoi-health.js?v=96", "/emoi-funds.js?v=96", "/emoi-research.js?v=96", "/emoi-home-features.js?v=96"} <= set(cached), cached
     workspace.set_offline(True)

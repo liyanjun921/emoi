@@ -156,6 +156,7 @@ async function syncRemote({render=true}={}){
    await remoteSaveGroup(g,true,profile);
   }
   save(GROUPS_KEY,groups,false);
+  if(render&&screen==='home')phone.querySelector('.ep-fast')?.refresh();
   if(render&&screen==='messages')openMessages();
   if(render&&screen==='contacts')openContacts();
  }catch(e){console.warn('Émoi v2 名册尚未同步：',e.message)}
@@ -337,10 +338,33 @@ function bindHomeGesture(button,id){
  });
 }
 
+function chatShortcuts(root){
+ const bar=create('nav','ep-fast');bar.setAttribute('aria-label','快速进入');
+ const recent=()=>{
+  const options=[...contacts.map(c=>['contact',c,remote.direct.get(c.id)||c.conversation_id]),...groups.map(g=>['group',g,g.id])];
+  let last;try{last=JSON.parse(localStorage.getItem('ep-last-thread'))}catch{}
+  const saved=options.find(([kind,item])=>last?.kind===kind&&item.id===last.id);
+  if(saved)return saved;
+  const stamp=([kind,item,key])=>Math.max(...[remote.latest.get(key),window.EmoiMessageApp?.latest(kind,item.id)].map(m=>Date.parse(m?.created_at)||0));
+  return options.sort((a,b)=>stamp(b)-stamp(a))[0];
+ };
+ function render(){
+  const current=recent();
+  const next=create('button','ep-resume');next.type='button';
+  next.innerHTML=icon('chat');next.append(create('span','',current?'和'+current[1].name+'聊天':'打开聊天'));
+  next.onclick=()=>{const r=recent();if(!r)return openMessages();r[0]==='contact'?openContactConversation(r[1].id):openGroupConversation(r[1].id)};
+  bar.replaceChildren(next);
+  for(const [text,fn] of [['会话',openMessages],['朋友圈',()=>openMoments()],['原版应用',()=>window.EmoiAionsHome.directory()]]){
+   const b=create('button','',text);b.type='button';b.onclick=fn;bar.append(b);
+  }
+ }
+ bar.refresh=render;render();root.append(bar);
+}
+function rememberThread(kind,id){try{localStorage.setItem('ep-last-thread',JSON.stringify({kind,id}))}catch{}}
 function openHome(){
  setScreen('home');
  if(mode==='art'){
-  const root=view(),u=spaceActions();window.EmoiSpaces.home(root,u);window.EmoiArtPages.finishHome(root,u);return;
+  const root=view(),u=spaceActions();window.EmoiSpaces.home(root,u);window.EmoiArtPages.finishHome(root,u);const panel=root.querySelector('.ep-art-home-scroll');chatShortcuts(panel);panel.querySelector('.ep-art-home-top').after(panel.lastChild);return;
  }
  const previousScroll=phone.querySelector('.ep-home-scroll')?.scrollTop||0;
  const root=view();root.className='ep-view ep-home';
@@ -426,7 +450,7 @@ function openHome(){
   dock.append(button);
  }
  dock.setAttribute('data-ep-optics','');
- bottom.append(dock);root.append(bottom);
+ chatShortcuts(bottom);bottom.append(dock);root.append(bottom);
  updateClock();
 }
 function listItem(id,title,subtitle,iconName,handler){
@@ -985,7 +1009,9 @@ function openMessages(){
   const launch=()=>{if(id==='toys')return window.EmoiWhisperDevice.open();if(id==='moments')return openMoments();openApp(id)};
   companions.append(listItem(id,label,id==='qq-groups'?'外部 QQ 群，与家里的群聊分开':'',glyph,launch));
  }
- list.append(heading,search,recordTools,companions);window.EmoiAionsHome?.mount(list,'messages');list.append(rows);
+ search.placeholder='搜索联系人、群聊或消息';
+ const start=homeTextButton('发起聊天',openMessageRecipients);start.classList.add('ep-start-chat');
+ heading.append(start);list.append(heading,search,rows,recordTools,companions);
  const legacy=homeTextButton('原有会话',openLegacy);legacy.className='ep-messages-legacy';
  list.append(legacy);root.append(top,list,messageNavigation('messages'));
 }
@@ -1078,12 +1104,12 @@ async function openMessageResult(row){
 }
 function openContactConversation(id,draft='',storyId='',focusMessage='',pendingAttachment=null){
  const p=contacts.find(x=>x.id===id);if(!p){openMessages();return}
- setScreen('imessage');const root=view();
+ rememberThread('contact',id);setScreen('imessage');const root=view();
  window.EmoiMessageApp?.open(root,{kind:'contact',item:p,conversationId:remote.direct.get(p.id)||p.conversation_id||'',goBack:openMessages,manage:()=>openContactDetail(id),jump:target=>openContactConversation(id,'','',target),draft,storyId,focusMessage,pendingAttachment,nav:messageNavigation('messages'),openRail:()=>openArtRail(p),changeMode:toggleMode});
 }
 function openGroupConversation(id,focusMessage='',pendingAttachment=null){
  const g=groups.find(x=>x.id===id);if(!g){openMessages();return}
- setScreen('imessage');const root=view();
+ rememberThread('group',id);setScreen('imessage');const root=view();
  const members=(g.members||[]).map(id=>contacts.find(x=>x.id===id)).filter(Boolean);
  window.EmoiMessageApp?.open(root,{kind:'group',item:g,members,conversationId:g.remote?g.id:'',goBack:openMessages,manage:()=>openGroupDetail(id),jump:target=>openGroupConversation(id,target),focusMessage,pendingAttachment,nav:messageNavigation('messages'),openRail:()=>openArtRail(g),changeMode:toggleMode});
 }
@@ -1391,7 +1417,7 @@ function openSettings(){
  rows.append(listItem('backup','备份与导入','导出本机图片、聊天和设置','bookcase',()=>{
   openConnection();$('#exportDeviceButton').scrollIntoView({block:'center'});
  }));
- body.append(rows);window.EmoiAionsHome?.mount(body,'settings');
+ body.prepend(listItem('native','AionsHome 原版应用','打开原版服务与设备控制','apps',()=>window.EmoiAionsHome.directory()));body.append(rows);
  const priv=create('div','ep-privacy-note');priv.innerHTML=icon('shield')+'<p>界面模式与联系人草稿保存在当前浏览器，不会清空 Émoi 原有聊天或记忆。切换模式不重建服务。</p>';
  body.append(priv);root.append(body);
 }
@@ -1439,6 +1465,9 @@ function openArtRail(person){if(mode==='art')window.EmoiSpaces.rail(spaceActions
 function openMore(){
  setScreen('more');const root=view();root.className='ep-view ep-list-screen';root.append(header('全部应用',openHome));
  const body=create('div','ep-list-scroll');
+ const query=create('input','ep-messages-search');query.type='search';query.placeholder='查找应用';query.setAttribute('aria-label','查找应用');
+ body.append(query,listItem('native','AionsHome 原版应用','生活、书房、媒体、游戏、记忆、设备','apps',()=>window.EmoiAionsHome.directory()));
+ query.oninput=()=>{for(const section of body.querySelectorAll('section')){let count=0;for(const b of section.querySelectorAll('button')){b.hidden=!b.textContent.toLowerCase().includes(query.value.trim().toLowerCase());if(!b.hidden)count++}section.hidden=!count}};
  const groups=[
  ['常用应用',apps.filter(app=>!['more','contacts','checklist'].includes(app.id)).map(app=>[app.id,app.label,app.icon])],
  ['家庭生活',[['routine','日程监督','calendar'],['family','家庭动态','journal'],['wish','许愿池','heart'],

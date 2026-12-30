@@ -109,3 +109,13 @@ AionsHome
 e1662988a47a4973485452ddf9c2815db843517f. See backend/vendor/aionshome/ for
 the original MIT notice and provenance. Émoi uses its own authenticated
 workspace and frontend for the corresponding features.
+
+Émoi v100 native services
+--------------------------
+The release uses MIT-licensed Open Watch Cinema from wynsyl1014/open-watch-cinema
+at 4640e60c59bb4ee1fb765354c80e1f5214974ec0 with message nonce support
+from liyanjun921/open-watch-cinema at 3b5f49e9fd0f3021b08777a952ca7a57728594bd.
+The separate AionsHome service uses death34018-hue/AionsHome at
+53c090292ddd27316c687c52877defddfcc94ac6, copyright (c) 2026 death34018-hue.
+Both licenses ship in their respective source directories. Browser navigation,
+owner access and the subpath adapter are host integrations.

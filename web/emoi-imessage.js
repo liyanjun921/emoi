@@ -1598,7 +1598,9 @@ function renderIntimacyPreviewCard(container, card) {
  const elapsed=document.createElement('span');elapsed.className='ep-voice-time';elapsed.textContent='0:00';
  const stop=button('结束录制','stop',()=>stopRecording(),'ep-voice-play');
  recorderBar.append(redWave,elapsed,stop);
- composer.append(input,mic,submit);footer.append(attach,composer,recorderBar);root.append(picker,preview,quotePreview,footer);
+ const resume=button('回到聊天','back',()=>{returnToLatest();input.focus()},'ep-resume-input');
+ resume.textContent='返回最新消息，继续聊天';resume.hidden=!focusMessage;
+ composer.append(input,mic,submit);footer.append(attach,composer,recorderBar,resume);root.append(picker,preview,quotePreview,footer);
  if(nav){nav.classList.add('ep-im-bottom-nav','ep-art-only');root.append(nav)}
  let sending=false,replying=false,queued=false,timer,remoteRows=[],pendingRequest=null,attachment=null,recording=null,starting=false;
  const draftURLs=[];
@@ -2535,7 +2537,7 @@ function renderIntimacyPreviewCard(container, card) {
   }catch(error){if(isOpen()&&focusMessage===target)report(error.message)}
  }
  function returnToLatest(){
-  focusMessage='';newest.hidden=true;oldestServerId=undefined;serverHasOlder=false;visibleCount=60;
+  focusMessage='';newest.hidden=true;resume.hidden=true;oldestServerId=undefined;serverHasOlder=false;visibleCount=60;
   remoteRows=(local[key]||[]).filter(msg=>msg.delivery!=='local_only');
   stickToBottom=true;paint();updateSend();void refresh();
  }
@@ -2545,7 +2547,7 @@ function renderIntimacyPreviewCard(container, card) {
  if(endpoint&&window.EmoiRelay?.enabled)void (focusMessage?locateMessage():refresh());
  else{report('未连接会话服务器 · 消息保存在本机');hydrated=true}
  updateSend();
- const refreshPlaceholder=()=>{input.placeholder=document.body.dataset.uiMode==='art'?'说点什么…':'iMessage'};
+ const refreshPlaceholder=()=>{input.placeholder='输入消息…'};
  refreshPlaceholder();
  const modeObserver=new MutationObserver(()=>{if(isOpen())refreshPlaceholder();else modeObserver.disconnect()});
  modeObserver.observe(document.body,{attributes:true,attributeFilter:['data-ui-mode']});

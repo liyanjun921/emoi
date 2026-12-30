@@ -1,7 +1,7 @@
 FROM alpine:3.22 AS upstream
 RUN apk add --no-cache git ca-certificates
 WORKDIR /upstream
-ARG AIONS_COMMIT=e1662988a47a4973485452ddf9c2815db843517f
+ARG AIONS_COMMIT=53c090292ddd27316c687c52877defddfcc94ac6
 RUN git init && git remote add origin https://github.com/death34018-hue/AionsHome.git \
  && git fetch --depth 1 --filter=blob:none origin "$AIONS_COMMIT" \
  && git sparse-checkout set --no-cone /LICENSE /aion-chat/ /public/ /AionPet/ /AionsHome-Visitor-Lounge/ /Connor-Codex/ /Connor-BrowserTool/ /vendor/pyncm-1.8.1-py3-none-any.whl \

@@ -10,7 +10,7 @@ import secrets
 import time
 from urllib.parse import urlsplit
 
-PIN = "e1662988a47a4973485452ddf9c2815db843517f"
+PIN = "53c090292ddd27316c687c52877defddfcc94ac6"
 CAPABILITIES = {
     "生活": {
         "/kitchen": "厨房", "/schedule": "日程和例行", "/family-dynamics": "家庭动态", "/moments": "朋友圈",
@@ -22,24 +22,25 @@ CAPABILITIES = {
         "/english-corner": "英语角", "/doodle-board": "涂鸦板",
     },
     "媒体": {
-        "/album": "相册和人物锚点", "/music-station": "点歌台", "/music-box": "作曲与音乐盒",
+        "/image-studio": "画图室", "/album": "相册和人物锚点", "/music-station": "点歌台", "/music-box": "作曲与音乐盒",
         "/wallpaper": "动态壁纸", "/pet": "桌宠",
     },
     "游戏": {
-        "/ghost-forest": "奥罗斯幽林", "/doudizhu": "斗地主", "/liars-dice": "吹牛骰子",
+        "/undercover": "谁是卧底", "/ghost-forest": "奥罗斯幽林", "/doudizhu": "斗地主", "/liars-dice": "吹牛骰子",
         "/texas-holdem": "德州扑克", "/seeky": "Seeky", "/playground": "娱乐室",
         "/playground/explore": "MCP 探索", "/billiards": "台球",
     },
     "消息与记忆": {
         "/chat": "私聊", "/chatroom": "群聊与 AI 互聊", "/memory": "记忆库",
         "/memory-compression": "记忆压缩", "/worldbook": "世界书", "/user-profile": "用户档案",
-        "/qq-social": "QQ 好友与活动", "/xhs-lite": "小红书浏览",
+        "/qq-social": "QQ 好友与活动", "/xhs-lite": "小红书浏览", "/xhs-lite-logs": "小红书日志",
     },
     "设备和设置": {
         "/health": "健康", "/camera": "摄像头", "/monitor-logs": "监控日志", "/location": "位置",
         "/activity-logs": "设备活动", "/app-supervision": "应用管理", "/tts-test": "语音试听",
         "/hug": "拥抱硬件", "/settings": "服务设置", "/capabilities": "角色能力", "/usage": "用量",
-        "/repair": "维修室", "/toys": "设备控制",
+        "/repair": "维修室", "/toys": "密语时刻 · 设备控制",
+        "/toys/ankni": "Ankni", "/toys/sosexy": "SoSexy", "/toys/svakom": "SVAKOM",
     },
 }
 DESTINATIONS = {"/", "/__emoi/bridge"} | {path for group in CAPABILITIES.values() for path in group}

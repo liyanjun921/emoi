@@ -1,21 +1,16 @@
 FROM python:3.12-slim
 COPY --from=node:24-bookworm-slim /usr/local/bin/node /usr/local/bin/node
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates libstdc++6 libatomic1 ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates libstdc++6 libatomic1 ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY examples/requirements.txt /tmp/loop-requirements.txt
 COPY backend/requirements.txt /tmp/backend-requirements.txt
 COPY backend/ombre-requirements.txt /tmp/ombre-requirements.txt
-ARG OPEN_WATCH_CINEMA_REPO=https://github.com/liyanjun921/open-watch-cinema.git
-ARG OPEN_WATCH_CINEMA_COMMIT=3b5f49e9fd0f3021b08777a952ca7a57728594bd
-ARG OPEN_WATCH_CINEMA_UPSTREAM_COMMIT=af0e243b09df4e26b47b745fafddc1b0adfd6585
-RUN git init -q /tmp/open-watch-cinema && git -C /tmp/open-watch-cinema fetch --depth 1 "${OPEN_WATCH_CINEMA_REPO}" "${OPEN_WATCH_CINEMA_COMMIT}" && git -C /tmp/open-watch-cinema checkout -q --detach FETCH_HEAD \
- && test "$(git -C /tmp/open-watch-cinema rev-parse HEAD)" = "${OPEN_WATCH_CINEMA_COMMIT}"
+COPY scripts/vendor_cinema_v100.py /tmp/
+RUN python /tmp/vendor_cinema_v100.py /tmp/open-watch-cinema
 RUN pip install --no-cache-dir -r /tmp/backend-requirements.txt -r /tmp/loop-requirements.txt -r /tmp/ombre-requirements.txt -r /tmp/open-watch-cinema/observer/requirements.txt
 COPY backend backend
 RUN rm -rf backend/vendor/open_watch_cinema \
- && mv /tmp/open-watch-cinema backend/vendor/open_watch_cinema \
- && rm -rf backend/vendor/open_watch_cinema/.git \
- && printf 'upstream_commit=%s\nfork_commit=%s\n' "${OPEN_WATCH_CINEMA_UPSTREAM_COMMIT}" "${OPEN_WATCH_CINEMA_COMMIT}" > backend/vendor/open_watch_cinema/SOURCE_COMMIT
+ && mv /tmp/open-watch-cinema backend/vendor/open_watch_cinema
 COPY examples examples
 COPY web web
 COPY LICENSE NOTICE README.md ./

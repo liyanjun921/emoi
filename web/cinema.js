@@ -79,7 +79,29 @@ function drawShare(host){
  }
  refresh().catch(e=>{status.textContent='共享连接管理暂不可用：'+e.message});
 }
-function draw(position){if(!root)return;marksPane=null;sharedNotebook?.dispose();sharedNotebook=null;playerControl?.dispose();playerControl=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root.replaceChildren();drawShare(root);const top=el('div','cinema-top'),intro=el('div','cinema-intro');intro.append(el('div','cinema-heading','把电影放进这一晚'),el('p','cinema-hint','选自己的影片，试播画面和声音，再打开房间。AI 只能收到已播放的片段。'));top.append(intro);
+async function nativeCinema(){
+ const relay=ctx.relay;
+ const here=new URL(relay.base,location.href);
+ if(here.origin!==location.origin||here.pathname.replace(/\/$/,'')!=='/relay')throw Error('请在自己的 HTTPS Émoi 正式站打开原版影院');
+ const current=epoch;
+ const session=await post('/native-session',{});
+ if(current!==epoch||!root)return;
+ if(session.path!=='/relay/emoi/cinema/native/')throw Error('影院地址无效');
+ video?.pause();
+ const dlg=el('dialog','ep-native'),bar=el('header'),frame=el('iframe');
+ frame.title='Open Watch Cinema';frame.allow='fullscreen; autoplay; picture-in-picture';
+ bar.append(btn('返回 Émoi',()=>dlg.close()),el('strong','','Open Watch Cinema'),btn('全屏',()=>action(()=>frame.requestFullscreen())));
+ dlg.style.cssText='width:100vw;height:100dvh;border-radius:0;background:#101119';
+ dlg.append(bar,frame);document.body.append(dlg);
+ const close=()=>dlg.close();window.addEventListener('emoi-disconnected',close);
+ dlg.onclose=()=>{
+  window.removeEventListener('emoi-disconnected',close);dlg.remove();
+  fetch(session.path+'_close',{method:'POST',headers:{'X-Emoi-Native':'1'},keepalive:true}).catch(()=>{});
+  if(current===epoch&&root&&relay.enabled)action(refresh);
+ };
+ frame.src=session.path;dlg.showModal();
+}
+function draw(position){if(!root)return;marksPane=null;sharedNotebook?.dispose();sharedNotebook=null;playerControl?.dispose();playerControl=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root.replaceChildren();const original=btn('打开原版影院 · 放映与换肤',()=>action(nativeCinema),'primary-button');original.style.cssText='width:100%;margin:0 0 12px';root.append(original);drawShare(root);const top=el('div','cinema-top'),intro=el('div','cinema-intro');intro.append(el('div','cinema-heading','把电影放进这一晚'),el('p','cinema-hint','选自己的影片，试播画面和声音，再打开房间。AI 只能收到已播放的片段。'));top.append(intro);
  const actions=el('div','cinema-actions'),input=el('input');input.type='file';input.accept='.mp4,.m4v,.webm,.mov,.mkv';input.hidden=true;input.onchange=()=>{const file=input.files?.[0];input.value='';if(file)action(()=>upload(file))};actions.append(btn('＋ 导入影片',()=>input.click()),btn('重新扫描',()=>action(refreshScan)));top.append(actions,input);root.append(top);
  const progress=el('p','cinema-progress');progress.id='cinemaProgress';root.append(progress);
  const layout=el('div','cinema-layout'),library=el('section','cinema-library'),screen=el('section','cinema-main');library.append(el('h3','','片库 · '+media.length));

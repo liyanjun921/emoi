@@ -64,6 +64,12 @@ def register(app, relay):
         if not token or not owner_secret or not hmac.compare_digest(token, owner_secret):
             raise HTTPException(401, 'unauthorized')
 
+    if __package__:
+        from .emoi_cinema_native import register_native
+    else:
+        from emoi_cinema_native import register_native
+    register_native(app,check_owner_auth,BASE)
+
     def check_cinema_auth(request: Request, scope: str):
         authorization = request.headers.get('authorization', '')
         token = authorization[7:].strip() if authorization.startswith('Bearer ') else ''

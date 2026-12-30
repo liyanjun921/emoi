@@ -442,3 +442,41 @@ body .ep-whisper-device.has-device[open]{display:flex;flex-direction:column;widt
 .emoi-meter a,#emoiQuota a{color:#226496}
 #emoiQuota label:has(input[type=checkbox]){display:block}
 #emoiQuota input[type=checkbox]{width:auto;vertical-align:middle}
+
+/* Keep the route back to the conversation in reach on short displays. */
+#emoiPhoneView .ep-fast{display:flex;align-items:center;gap:2px;width:min(100%,460px);max-width:calc(100vw - 26px);padding:4px;border-radius:22px;background:rgba(247,251,255,.92);box-shadow:0 2px 12px #182d4719;border:1px solid #fff9;backdrop-filter:blur(16px);margin-inline:auto}
+#emoiPhoneView .ep-fast button{display:flex;align-items:center;justify-content:center;gap:5px;flex:none;min-width:0;padding:0 clamp(5px,1.8vw,12px);background:none;border:0;font-size:13px;font-weight:550;color:#25475d;white-space:nowrap;min-height:39px;border-radius:18px}
+#emoiPhoneView .ep-fast .ep-resume{flex:1;background:#285e80;color:white}
+.ep-fast span{overflow:hidden;text-overflow:ellipsis}
+.ep-fast svg{width:17px;height:17px;flex:none}
+#emoiPhoneView .ep-fast button:active{opacity:.7}
+#emoiPhoneView .ep-art-home-scroll .ep-fast{margin-block:10px}
+#emoiPhoneView .ep-messages-list>h1:has(.ep-start-chat){display:flex;align-items:center;justify-content:space-between;font-size:25px;margin:6px 0 12px}
+#emoiPhoneView .ep-start-chat,#emoiPhoneView .ep-resume-input{display:block;background:#285e80;color:white;border:none;border-radius:22px;padding:10px 17px;font-size:14px;font-weight:550}
+#emoiPhoneView .ep-resume-input{width:100%;min-height:44px}
+#emoiPhoneView .ep-resume-input[hidden],#emoiPhoneView .ep-app-section button[hidden],dialog.ep-native [hidden]{display:none!important}
+body #emoiPhoneView .ep-im-footer{flex-shrink:0;z-index:3}
+body[data-ui-mode] #emoiPhoneView .ep-im-footer .ep-im-composer{border:1.5px solid #6794acaa;min-height:44px;align-items:center}
+body[data-ui-mode] #emoiPhoneView .ep-im-composer textarea::placeholder{color:currentColor;opacity:.67}
+dialog.ep-native{padding:0!important;margin:auto;border:none;border-radius:17px;max-width:none;max-height:none;width:min(1080px,100vw);height:min(920px,100dvh);background:#f3f7fb;color:#17394f;overflow:hidden}
+dialog.ep-native[open]{display:flex;flex-direction:column}
+dialog.ep-native::backdrop{background:#0c243c77}
+dialog.ep-native>header{display:flex;align-items:center;gap:6px;padding:max(env(safe-area-inset-top),6px) 9px 6px;flex:none;background:white;border-bottom:1px solid #d9e5ed}
+dialog.ep-native>header strong{flex:1;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+dialog.ep-native button{border:0;color:#215578;background:#fff;border-radius:13px;font-size:14px;padding:9px;min-height:42px}
+dialog.ep-native button:active{background:#dfedf7}
+dialog.ep-native iframe{border:0;width:100%;flex:1;min-height:0;background:white}
+.ep-native-list{flex:1;overflow:auto;overscroll-behavior:contain;padding:12px 17px calc(22px + env(safe-area-inset-bottom))}
+.ep-native-list input{position:sticky;top:0;width:100%;background:white;border:1px solid #bdcfde;border-radius:14px;padding:12px;color:#17394f;font-size:16px}
+.ep-native-list p{font-size:13px;color:#53697c;line-height:1.65;margin:12px 0}
+.ep-native-list section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,43%),1fr));gap:8px;margin-top:20px}
+.ep-native-list h3{grid-column:1/-1;margin:0 0 3px;font-size:16px}
+.ep-native-list section button{text-align:left;padding:13px;background:#fff;border:1px solid #e0e9f0}
+@media(max-width:700px){dialog.ep-native{border-radius:0}}
+@media(max-width:355px){#emoiPhoneView .ep-fast button{font-size:12px;padding:0 4px}.ep-fast svg{display:none}}
+@media(max-width:699px){
+ body[data-ui-mode=phone] #emoiPhoneView.ep-home .ep-home-scroll{padding-top:clamp(5px,1.5dvh,14px)}
+ body[data-ui-mode=phone] #emoiPhoneView.ep-home .ep-home-grid{row-gap:clamp(9px,1.6dvh,15px)}
+ body[data-ui-mode=phone] #emoiPhoneView .ep-home-bottom{gap:6px;padding-top:5px}
+ body[data-ui-mode=phone] #emoiPhoneView .ep-home-bottom .ep-dock{min-height:58px;padding:4px}
+}
