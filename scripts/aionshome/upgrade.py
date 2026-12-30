@@ -34,7 +34,7 @@ require(set(paths)=={target,'/opt/aionshome/Connor-Codex/uploads','/opt/aionshom
 env=dict(v.split('=',1) for v in cfg['Env'])
 keyfile=next(m['Source'] for m in orig['Mounts'] if m['Destination']=='/run/emoi-aions.key' and not m['RW'])
 os.environ.update(AIONS_EMOI_ORIGIN=env['AIONS_EMOI_ORIGIN'],AIONS_PUBLIC_ORIGIN=env['AIONS_PUBLIC_ORIGIN'],AIONS_KEY_FILE=keyfile)
-project=labels[prefix+'project']
+project=labels[prefix[:-1]]
 compose=['docker','compose','--project-directory',labels[prefix+'working_dir'],'-p',project]
 for f in labels[prefix+'config_files'].split(','):compose+=['-f',f]
 conf=json.loads(run(*compose,'config','--format','json'))
