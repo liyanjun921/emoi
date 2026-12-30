@@ -125,7 +125,7 @@ USER aion
         folder=Path(tmp)
         (folder/'key').write_text(secrets.token_hex(32))
         (folder/'key').chmod(0o444)
-        args=['docker','run','-d','--init','--network','none','--memory','950m','-e','AIONS_EMOI_ORIGIN','-e','AIONS_PUBLIC_ORIGIN','-v',tmp+'/key:/run/emoi-aions.key:ro']
+        args=['docker','run','-d','--init','--network','none','--memory','950m','-e','AIONS_EMOI_ORIGIN','-e','AIONS_PUBLIC_ORIGIN','-e','AIONS_BRIDGE_KEY=/run/emoi-aions.key','-v',tmp+'/key:/run/emoi-aions.key:ro']
         # Snapshot the dedicated data on disk. Test with no external connectivity.
         check_db(paths[target])
         for i,(dst,src) in enumerate(paths.items()):
