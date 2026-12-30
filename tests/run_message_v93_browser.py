@@ -24,6 +24,9 @@ def test_message_at(width, server, browser):
     stamp = "2026-12-08T12:00:00+00:00"
     original = {"id": original_id,"author":"contact","contact_id":person,
                 "text":"当前正文","created_at":stamp,"delivery":"generated","revision":1}
+    original["receipt"]={"purpose":"chat","calls":[{"source":"GPT 订阅 1","model":"test","ms":9,
+        "state":"ok","usage":{"input":18,"output":9,"total":27,"reasoning":2}}],
+        "tools":[{"name":"OB · breath","state":"ok","ms":2}],"summary":"核对过时间"}
     rows = [original]
     uploaded, sends, stream_events, page_errors = [], [], [], []
     view = browser.new_context(viewport={"width":width,"height":844},has_touch=width==390,
@@ -38,6 +41,12 @@ def test_message_at(width, server, browser):
     def route_api(route):
         path=urlparse(route.request.url).path
         method=route.request.method
+        if path.endswith("/loop/usage"):
+            return route.fulfill(json={"accounts":[{"id":"a","label":"第一账户","sharing":True},
+                {"id":"b","label":"第二账户","sharing":True}],"active":"a","policy":{"enabled":False},
+                "labels":{"gpt":"订阅"},"status":{"gpt":{"attempts":1,"completed":1,"measured":1,"tokens":27}}})
+        if path.endswith("/activity-panel"):
+            return route.fulfill(json={"scope":"gpt","route":"gpt","ob":"one","read":True,"desire":True,"enabled":False,"remaining":5})
         if path.endswith("/v2/contacts"):
             return route.fulfill(json={"contacts":roster})
         if path.endswith("/v2/conversations"):
@@ -81,6 +90,21 @@ def test_message_at(width, server, browser):
     page.evaluate("window.EmoiUiMode.openApp('chat')")
     page.locator(f'.ep-message-thread[data-entry="{person}"]').click()
     expect(page.get_by_text("当前正文",exact=True)).to_be_visible()
+    detail=page.locator("details.emoi-receipt").first
+    detail.locator("summary").click()
+    expect(detail).to_contain_text("OB · breath")
+    expect(detail).to_contain_text("27 Token")
+    expect(detail).to_contain_text("核对过时间")
+    detail.locator("summary").click()
+    page.evaluate("void window.EmoiUsage.panel('"+person+"')")
+    expect(page.locator("dialog.emoi-meter")).to_contain_text("自主唤醒已关闭")
+    page.locator("dialog.emoi-meter").get_by_role("button",name="关闭").click()
+    page.evaluate("void window.EmoiRelay.settings()")
+    quota=page.locator("#emoiQuota")
+    expect(quota).to_contain_text("今日用量")
+    quota.get_by_label("第二账号").select_option("b")
+    expect(quota.get_by_label("第二账号")).to_have_value("b")
+    page.keyboard.press("Escape")
     page.locator(".ep-im-message-menu").first.click()
     page.get_by_role("button",name="编辑历史",exact=True).click()
     expect(page.get_by_text("最初正文",exact=True)).to_be_visible()

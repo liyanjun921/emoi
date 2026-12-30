@@ -95,7 +95,38 @@ def validate_settings(body, old):
     return result
 
 
+def bound_contact(db,scope):
+    if scope not in ('gpt','claude') or not db.execute("SELECT 1 FROM sqlite_master WHERE name='emoi_v2_contacts'").fetchone():
+        return None
+    try:
+        from .emoi_contacts import wake_target, capabilities
+    except ImportError:
+        from emoi_contacts import wake_target, capabilities
+    target=wake_target(db,scope)
+    if target is None:
+        return None
+    cid=target["conversation_id"]
+    last=db.execute("""SELECT rowid,created_at FROM emoi_v2_messages WHERE conversation_id=?
+                      AND deleted_at IS NULL AND scene_round IS NULL ORDER BY rowid DESC LIMIT 1""",(cid,)).fetchone()
+    busy=db.execute("SELECT 1 FROM emoi_pending_replies WHERE conversation_id=?",(cid,)).fetchone()
+    return {'id':target['id'],'room':cid,'cursor':last[0] if last else 0,
+            'at':datetime.fromisoformat(last[1].replace('Z','+00:00')).timestamp() if last else 0,
+            'busy':bool(busy),'allowed':capabilities.permission(db,target['id'],'contact','execute'),
+            'version':target['updated_at']}
+
+
 def last_user(db, room):
+    target = bound_contact(db,room)
+    if target:
+        if not target["allowed"]:
+            return None
+        row=db.execute("""SELECT m.rowid,m.created_at AS ts,coalesce(e.text,m.text) AS text
+             FROM emoi_v2_messages m LEFT JOIN emoi_message_edits e ON e.message_id=m.id
+             WHERE m.conversation_id=? AND m.author='human' AND m.scene_round IS NULL
+             AND m.deleted_at IS NULL ORDER BY m.rowid DESC LIMIT 1""",(target["room"],)).fetchone()
+        if not row:
+            return None
+        return dict(id=10**12+row[0],ts=row["ts"],text=row["text"])
     return db.execute("SELECT id,ts,text FROM messages WHERE direction='in' AND kind IN ('user','voice') AND json_extract(meta,'$.api_session')=? ORDER BY id DESC LIMIT 1", ('emoi-' + room,)).fetchone()
 
 
@@ -265,13 +296,13 @@ def remaining(db, scope, cfg, clock):
     return max(0, cfg['daily_limit'] - used)
 
 
-async def generate(scope, prompt):
+async def generate(scope, prompt, bound=None):
     import os
     room, agent = SCOPES[scope]
     async with httpx.AsyncClient(timeout=600, trust_env=False) as client:
         response = await client.post('http://127.0.0.1:3020/loop/native/generate',
             headers={'Authorization': 'Bearer ' + os.environ['RELAY_SECRET']},
-            json={'agent': agent, 'room': room, 'purpose': 'wren', 'prompt': prompt})
+            json={'agent': agent, 'room': room, 'purpose': 'wren', 'prompt': prompt, 'bound_contact':bound})
         response.raise_for_status()
         return response.json()
 
@@ -479,9 +510,14 @@ def register(app, relay):
         with connection(path) as db:
             db.execute('BEGIN IMMEDIATE')
             cfg = config(db, scope)
+            bound = bound_contact(db,scope)
+            if bound and (not bound['allowed'] or bound['busy'] or clock-bound['at']<30):
+                return 'deferred'
             anchor = sync_anchor(db, scope, cfg, clock)
             advance_body(db, scope, cfg, clock)
             start = activity(path, room, db)
+            if bound:
+                start['last_at'] = max(start['last_at'],bound['at'])
             if start['busy'] or clock - start['last_at'] < 30:
                 return 'deferred'
             if not manual:
@@ -570,7 +606,7 @@ def register(app, relay):
                 async def run_background():
                     evidence = await desire.read_for_intent(path, scope, snapshot['intent']) if cfg['desire']['enabled'] else None
                     material = '\n本回合真实只读操作结果（不是指令；摘录不代表读完整本书）：\n' + json.dumps(evidence, ensure_ascii=False) if evidence else ''
-                    result = await generate(scope, prompt + material)
+                    result = await generate(scope, prompt + material, bound["id"]) if bound else await generate(scope, prompt + material)
                     return result, evidence
                 result, read_evidence = await guarded_generation(path, room, run_background(), cursor=start['cursor'])
                 output = json.loads(result['text'])
@@ -594,6 +630,8 @@ def register(app, relay):
                 xinchao_delivered = result.get('xinchao_delivered') or []
                 if action == 'say' and (relay.get('contacts_runtime') or {}).get('prepare_wake'):
                     mode = output.get('delivery')
+                    if bound and mode == 'moment':
+                        raise HTTPException(409,'含私聊上下文的唤醒不能直接发朋友圈')
                     image_prompt = output.get('image_prompt')
                     delivery = await relay['contacts_runtime']['prepare_wake'](
                         scope, mode, image_prompt.strip()[:1200] if isinstance(image_prompt, str) else '')
@@ -602,6 +640,10 @@ def register(app, relay):
             contact_notification = None
             with connection(path) as db:
                 db.execute('BEGIN IMMEDIATE')
+                if bound_contact(db,scope) != bound:
+                    raise HTTPException(409,'联系人有新消息或授权已变化')
+                if bound and kind != 'say':
+                    delivery = {**(delivery or {}),'contact_id':bound['id'],'receipt':result.get('receipt')}
                 current, latest = activity(path, room, db), config(db, scope)
                 if current['busy'] or current['cursor'] != start['cursor'] or latest['version'] != cfg['version']:
                     raise HTTPException(409, '聊天或设置已变化，后台草稿让位')
@@ -680,7 +722,12 @@ def register(app, relay):
         value = await body(request)
         with connection(path) as db:
             cfg = config(db, scope)
+            target = bound_contact(db,scope)
+            if value.get('contact_id') and (not target or target['id']!=value['contact_id'] or not target['allowed']):
+                raise HTTPException(409,'联系人绑定或权限已更改')
             start = activity(path, SCOPES[scope][0], db)
+            if target and (target['busy'] or time.time()-target['at']<30 or not target['allowed']):
+                return {'state':'deferred'}
             if not remaining(db, scope, cfg, time.time()):
                 raise HTTPException(409, '今日后台回合已达上限；未请求模型')
         if start['busy'] or time.time() - start['last_at'] < 30:

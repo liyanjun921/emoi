@@ -60,6 +60,7 @@ function renderConnections(){
 function accept(result){
  connections=result.connections;
  renderConnections();
+ if($('connectionDialog').open)void window.EmoiUsage?.settings();
  window.dispatchEvent(new CustomEvent('emoi-model-connections',{detail:connections}));
  return connections;
 }

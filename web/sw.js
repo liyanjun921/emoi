@@ -2,7 +2,7 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Émoi";
-const CACHE = "emoi-v98-daily-cinema";
+const CACHE = "emoi-v99-usage-cinema";
 const scopedPrefix = "emoi-v";
 const PRECACHE = [
   "./aionshome/chatroom-markdown.js",
@@ -23,12 +23,13 @@ const PRECACHE = [
   "./aionshome/toy-svakom.html",
   "./aionshome/toy-svakom.js",
   "./aionshome/vendor/markdown-it-15.0.1.min.js",
-  "./index.html", "./legacy-storage.js", "./styles.css", "./polish.css", "./emoi-archive-glass.css", "./emoi-phone.css", "./emoi-liquid.css", "./emoi-imessage.css", "./emoi-crystal.css", "./emoi-responsive.css", "./emoi-clear-home.css", "./emoi-beauty.css", "./assets/emoi-white-lilies.webp", "./assets/cherry-dusk.webp", "./assets/rain-glass.webp", "./assets/green-canopy.webp", "./emoi-wallpapers.js", "./emoi-phone.js", "./emoi-albums.js", "./emoi-avatars.js", "./emoi-chat-tools.js", "./emoi-imessage.js", "./emoi-whisper-device.js", "./emoi-optics.js", "./assets/emoi-wallpaper-1.webp", "./assets/emoi-wallpaper-2.webp", "./assets/emoi-wallpaper-3.webp", "./assets/emoi-phone-aura.svg", "./assets/emoi-archive-botanical.svg", "./assets/emoi-archive-nocturne.svg", "./connection.css", "./app.js", "./reading.js", "./emoi-reading-together.js", "./reading.css", "./checklist.js", "./checklist.css", "./cinema-bridge.js", "./cinema-notebook.js", "./cinema.js", "./cinema.css", "./relay-client.js", "./emoi-device-backup.js", "./model-connections.js", "./emoi-contact-media.js", "./emoi-worldbooks.js", "./emoi-capabilities.js", "./emoi-qq.js", "./emoi-image-studio.js", "./emoi-guest-visits.js", "./rich-text.js", "./memory.js", "./native-memory.js", "./ombre-memory.js", "./continuity.js", "./wren-room.js", "./wren-room.css", "./xinchao-room.js", "./xinchao-room.css", "./living-context.js", "./living-context.css",
+  "./index.html", "./legacy-storage.js", "./styles.css", "./polish.css", "./emoi-archive-glass.css", "./emoi-phone.css", "./emoi-liquid.css", "./emoi-imessage.css", "./emoi-crystal.css", "./emoi-responsive.css", "./emoi-clear-home.css", "./emoi-beauty.css", "./assets/emoi-white-lilies.webp", "./assets/cherry-dusk.webp", "./assets/rain-glass.webp", "./assets/green-canopy.webp", "./emoi-wallpapers.js", "./emoi-phone.js", "./emoi-albums.js", "./emoi-avatars.js", "./emoi-chat-tools.js", "./emoi-imessage.js", "./emoi-whisper-device.js", "./emoi-optics.js", "./assets/emoi-wallpaper-1.webp", "./assets/emoi-wallpaper-2.webp", "./assets/emoi-wallpaper-3.webp", "./assets/emoi-phone-aura.svg", "./assets/emoi-archive-botanical.svg", "./assets/emoi-archive-nocturne.svg", "./connection.css", "./app.js", "./reading.js", "./emoi-reading-together.js", "./reading.css", "./checklist.js", "./checklist.css", "./cinema-bridge.js", "./cinema-notebook.js", "./cinema.js", "./cinema.css", "./relay-client.js", "./emoi-device-backup.js", "./emoi-usage.js", "./model-connections.js", "./emoi-contact-media.js", "./emoi-worldbooks.js", "./emoi-capabilities.js", "./emoi-qq.js", "./emoi-image-studio.js", "./emoi-guest-visits.js", "./rich-text.js", "./memory.js", "./native-memory.js", "./ombre-memory.js", "./continuity.js", "./wren-room.js", "./wren-room.css", "./xinchao-room.js", "./xinchao-room.css", "./living-context.js", "./living-context.css",
   "./emoi-aionshome.js", "./emoi-aion-art.css", "./emoi-art.css", "./emoi-spaces.js", "./emoi-sensors.js", "./emoi-reality.js", "./emoi-group-memory.js", "./emoi-owner-profile.js", "./emoi-art-pages.js", "./emoi-family.js", "./emoi-trip-memories.js", "./emoi-home-activities.js", "./emoi-composition.js", "./emoi-home-features.js", "./emoi-netease.js", "./emoi-home-social.js", "./emoi-health.js", "./emoi-research.js", "./emoi-funds.js",
   "./emoi-notifications.js", "./guestbook.html", "./guestbook.js", "./guestbook.css",
   "./assets/water-light.webp", "./assets/lily-water.webp",
   "./assets/water-light-thumb.webp", "./assets/lily-water-thumb.webp",
 ].map(path => {
+  if (["./emoi-usage.js","./model-connections.js","./emoi-imessage.js","./emoi-phone.js","./emoi-imessage.css"].includes(path)) return path + "?v=99";
   if (["./cinema-bridge.js", "./cinema-notebook.js", "./cinema.js", "./cinema.css", "./relay-client.js"].includes(path)) return path + "?v=98.1";
   if(path.startsWith("./aionshome/") || ["./emoi-imessage.js", "./emoi-whisper-device.js", "./emoi-reality.js", "./emoi-family.js", "./emoi-imessage.css"].includes(path)) return path + "?v=98";
   if (["./emoi-imessage.js", "./emoi-phone.js"].includes(path)) return path + "?v=97";

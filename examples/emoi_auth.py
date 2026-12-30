@@ -213,10 +213,11 @@ class PlanStore:
             raise PlanError(401, "订阅连接文件的身份不匹配")
         return self.save_session(row["client_id"], identity, {**row, "scope": " ".join(scopes), "expires_in": min(3600, expiry - time.time())})
 
-    def access(self):
+    def access(self, account_id=None):
         with self.locked():
             data = self.read()
-            row = data["accounts"].get(data["active"])
+            selected = account_id if account_id is not None else data["active"]
+            row = data["accounts"].get(selected)
             if not row or not row.get("access_token"):
                 raise PlanError(401, "ChatGPT 订阅尚未连接，请先完成官方登录", "login_required")
             if PLAN_SCOPE not in row.get("scopes", []):
@@ -245,7 +246,7 @@ class PlanStore:
                 self.write(data)
                 if PLAN_SCOPE not in row["scopes"]:
                     raise PlanError(403, "ChatGPT 套餐使用权限已取消", "sharing_disabled")
-            return {"access_token": row["access_token"], "account_id": data["active"]}
+            return {"access_token": row["access_token"], "account_id": selected}
 
     def sign_out(self, account_id):
         confirmed = False

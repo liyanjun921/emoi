@@ -1294,6 +1294,7 @@ function messageBubble(msg,members,showName,registerURL,joinCall,answerCard){
    const status=document.createElement('small');status.className='ep-im-delivery';status.textContent=text;row.append(status);
   }
  }
+ if(msg.receipt&&window.EmoiUsage)row.append(window.EmoiUsage.receipt(msg.receipt));
  return row;
 }
 function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,jump,draft='',storyId='',focusMessage='',pendingAttachment=null,nav,openRail,changeMode}){
@@ -1883,6 +1884,7 @@ function renderIntimacyPreviewCard(container, card) {
  if(endpoint&&window.EmoiRelay?.enabled&&(kind==='contact'||members.length)){
   if(sceneChip)picker.append(pickerButton('亲密玩法','heart',()=>{setPicker(false);openScene()},'sticker'));
   if(endpoint&&kind==='contact')picker.append(pickerButton('日常与现实感知','info',()=>{setPicker(false);window.EmoiReality.daily(conversationId,item.name)},'audio'));
+  if(endpoint&&window.EmoiUsage)picker.append(pickerButton('用量与唤醒','info',()=>{setPicker(false);void window.EmoiUsage.panel(kind==='contact'?item.id:null)},'audio'));
   if(window.EmoiWhisperDevice)picker.append(pickerButton('密语时刻','info',()=>{setPicker(false);window.EmoiWhisperDevice.open(conversationId)},'audio'));
   picker.append(pickerButton('虚拟转账','heart',showTransfer,'location'));
  }
@@ -2295,7 +2297,7 @@ function renderIntimacyPreviewCard(container, card) {
   for(const row of rows){
    const showTime=!prior||Date.parse(row.created_at)-Date.parse(prior.created_at)>=30*60*1000;
    const sameSender=!showTime&&row.author===prior.author&&row.contact_id===prior.contact_id;
-   const signature=JSON.stringify([row.deleted_at,row.text,row.attachment,row.delivery,row.call_state,row.ob_status,row.contact_reaction,row.gift_id,row.starred,row.feedback,row.revision,row.family_sources,row.quote,row.speech,sameSender]);
+   const signature=JSON.stringify([row.deleted_at,row.text,row.attachment,row.delivery,row.call_state,row.ob_status,row.receipt,row.contact_reaction,row.gift_id,row.starred,row.feedback,row.revision,row.family_sources,row.quote,row.speech,sameSender]);
    let entry=rendered.get(row.id);
    if(!entry||entry.signature!==signature){
     const cardAction={stock_proposal:'stock-proposal',todo:'todo',wish:'wish'}[row.attachment?.kind];

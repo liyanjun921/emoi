@@ -192,12 +192,12 @@ def init(path):
                 db.execute(f"ALTER TABLE {table} ADD COLUMN profile TEXT NOT NULL DEFAULT '{{}}'")
         home_album.init(db)
         for table, columns in {
-            "emoi_v2_messages": (("call_state", "TEXT"), ("followup_score", "INTEGER"), ("ob_speaker", "TEXT"),
+            "emoi_v2_messages": (("receipt","TEXT"),("call_state", "TEXT"), ("followup_score", "INTEGER"), ("ob_speaker", "TEXT"),
                                  ("contact_reaction", "TEXT"), ("gift_id", "TEXT"),
                                  ("reply_attempt", "INTEGER NOT NULL DEFAULT 0"), ("reply_voice", "INTEGER NOT NULL DEFAULT 0"),
                                  ("reply_mode", "TEXT NOT NULL DEFAULT ''"), ("family_sources", "TEXT"),
                                  ("quoted_message", "TEXT"), ("speech", "TEXT"), ("deleted_at", "TEXT"), ("scene_round", "TEXT")),
-            "emoi_v2_moments": (("contact_id", "TEXT"), ("attachment", "TEXT"), ("wake_event", "TEXT"),
+            "emoi_v2_moments": (("receipt","TEXT"),("contact_id", "TEXT"), ("attachment", "TEXT"), ("wake_event", "TEXT"),
                                 ("audience", "TEXT"), ("deleted_at", "TEXT")),
         }.items():
             existing = {column[1] for column in db.execute(f"PRAGMA table_info({table})")}
@@ -247,7 +247,7 @@ def init(path):
 
 def wake_target(db, scope):
     targets = db.execute("""
-        SELECT c.id, c.name, c.profile, v.id AS conversation_id
+        SELECT c.id, c.name, c.profile, c.updated_at, c.notes, c.model_route, v.id AS conversation_id
         FROM emoi_v2_contacts c JOIN emoi_v2_members m ON m.contact_id=c.id
         JOIN emoi_v2_conversations v ON v.id=m.conversation_id
         WHERE c.archived=0 AND v.archived=0 AND v.kind='direct'
@@ -256,6 +256,44 @@ def wake_target(db, scope):
         LIMIT 2
     """, (scope,)).fetchall()
     return targets[0] if len(targets) == 1 else None
+
+
+def active_scope(db,person):
+    profile=json.loads(person["profile"])
+    scope=profile.get("desire_scope")
+    if not profile.get("proactive_enabled") or scope not in ("gpt","claude"):
+        return None
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='emoi_wren_settings'").fetchone():
+        return None
+    target=wake_target(db,scope)
+    if not target or target["id"]!=person["id"] or not capabilities.permission(db,person["id"],"contact","execute"):
+        return None
+    return scope
+
+
+def contact_desire(db,person,*,delivered=None):
+    scope=active_scope(db,person)
+    if not scope:
+        return None
+    try:
+        from . import emoi_wren as wren
+    except ImportError:
+        import emoi_wren as wren
+    cfg=wren.config(db,scope)
+    if not cfg['desire']['enabled']:
+        return None
+    clock=time.time()
+    if delivered:
+        wren.desire.action(db,scope,cfg,"message:"+delivered,"host:persisted_reply","reach_out","",clock)
+        return None
+    wren.advance_body(db,scope,cfg,clock)
+    projection=wren.projection(db,scope,clock)
+    return {'intent':projection['intent'],'drives':{d['label']:round(d['display'],2) for d in projection['drives']}}
+
+
+def receipt_json(reply):
+    value=reply.get('receipt')
+    return json.dumps(value,ensure_ascii=False) if isinstance(value,dict) else None
 
 
 def store_wake_message(db, scope, event, text, stamp, delivery=None):
@@ -391,6 +429,9 @@ def store_contact_action(db, contact, event, text, stamp, delivery, prefix=""):
         summary = "发来一条新消息"
         if mode in ("voice_invite", "video_invite"):
             summary = "邀请你" + ("语音通话" if mode == "voice_invite" else "视频通话")
+    if inserted and delivery.get('receipt'):
+        table = "emoi_v2_moments" if mode=="moment" else "emoi_v2_messages"
+        db.execute("UPDATE "+table+" SET receipt=? WHERE id=?",(receipt_json(delivery),ident))
     return {"title": contact["name"], "body": summary, "url": "/", "id": ident} if inserted else None
 
 
@@ -431,7 +472,8 @@ def register(app, relay):
             "model_route": row["model_route"], "memory_namespace": row["memory_namespace"],
             "desire_namespace": row["desire_namespace"], "created_at": row["created_at"],
             "updated_at": row["updated_at"], "connected": False,
-            "memory_connected": False, "desire_connected": False, "profile": profile,
+            "memory_connected": bool(profile.get("ob_server") and capabilities.permission(db,row["id"],"ob","read")),
+            "desire_connected": bool(active_scope(db,row)), "profile": profile,
         }
 
     def view_message(row):
@@ -439,6 +481,7 @@ def register(app, relay):
         if result.get("deleted_at"):
             return {key: result[key] for key in ("id", "conversation_id", "author", "contact_id", "created_at", "deleted_at")
                    } | {"text": "", "attachment": None, "delivery": "deleted"}
+        result["receipt"] = json.loads(result.get("receipt") or "null")
         result.pop("deleted_at", None)
         result.pop("reply_attempt", None)
         result.pop("reply_voice", None)
@@ -1178,6 +1221,30 @@ def register(app, relay):
             raise HTTPException(404, "联系人会话不可用")
         return {**dict(person), "conversation_id": row["id"]}
 
+    @app.get("/emoi/v2/contacts/{contact_id}/activity-panel")
+    def activity_panel(contact_id: str, request: Request):
+        auth(request)
+        with connect(path) as db:
+            person=direct_recipient(db,contact_id)
+            ident=person["id"]
+            scope=active_scope(db,person)
+            rule=get_rule(db,ident)
+            row=db.execute("SELECT next_moment FROM emoi_message_rules WHERE contact_id=?",(ident,)).fetchone()
+            status=dict(scope=scope,ob=json.loads(person["profile"]).get("ob_server"),route=person["model_route"],
+                        read=capabilities.permission(db,ident,"ob","read"),write=capabilities.permission(db,ident,"ob","write"),
+                        moments=rule["moments"],reactions=rule["reactions"],next_moment=row[0] if row and rule["moments"] else None)
+            if scope:
+                try:
+                    from . import emoi_wren as wren
+                except ImportError:
+                    import emoi_wren as wren
+                cfg=wren.config(db,scope)
+                clock=time.time()
+                schedule=db.execute("SELECT next_at FROM emoi_wren_clock WHERE scope=?",(scope,)).fetchone()
+                status.update(enabled=cfg["enabled"],desire=cfg["desire"]["enabled"],remaining=wren.remaining(db,scope,cfg,clock),
+                              quiet=wren.quiet(cfg,clock),next_at=schedule[0] if schedule else None)
+            return status
+
     @app.get("/emoi/v2/contacts/{contact_id}/message-rules")
     async def read_message_rules(contact_id: str, request: Request):
         auth(request)
@@ -1227,6 +1294,7 @@ def register(app, relay):
             book_section, book_decision = worldbooks.resolve(db, person, recent, "initiative_context") if (
                 trigger != "reaction") else ("", None)
             home = workspace.contact_home_context(db, person["id"]) if trigger in ("idle", "followup") else None
+            desire_hint = contact_desire(db,person) if trigger in ("idle","followup","moment") else None
             about_owner = owner_profile.prompt(db, conversation(db, cid), person["id"], private_only=True) if (
                 trigger in ("idle", "followup")) else ""
         can_call = config["calls"] and trigger not in ("moment", "reaction")
@@ -1253,7 +1321,7 @@ def register(app, relay):
                 "ob_write": False, "ob_guard": True,
                 "local_time": datetime.now(ZoneInfo(config["zone"])).isoformat(timespec="minutes"),
                 "worldbook_section": book_section, "record_worldbook": True, "stickers": catalog, "can_call": can_call, "owner_context": about_owner,
-                "initiative": trigger, "checkin": config["checkin"], "manual": manual,
+                "receipt_requested":True,"desire_hint":desire_hint, "initiative": trigger, "checkin": config["checkin"], "manual": manual,
                 "allow_room_choice": profile.get("room_self_edit") is not False and trigger in ("idle", "followup"),
                 "pat_targets": {"0": "你"} if can_pat else {},
                 "moment_text": moment_text, "moment_photo": photo_mode, "contact_home": home,
@@ -1266,6 +1334,7 @@ def register(app, relay):
                 worldbooks.record_receipt(db, cid, person["id"], trace_id or moment_id or uuid4().hex,
                                           reply["worldbook_receipt"], purpose=trigger,
                                           decision=book_decision if reply["worldbook_receipt"] == book_section else None)
+        receipt = reply.get("receipt")
         if reply.get("skip"):
             return None
         text = clean_text(reply.get("text"), 1000 if trigger in ("moment", "reaction") else 10000)
@@ -1285,7 +1354,7 @@ def register(app, relay):
         mode = "moment" if trigger == "moment" else (
             attachment["mode"] + "_invite" if attachment and attachment["kind"] == "call_invite" else "text"
         )
-        return text, {"mode": mode, "attachment": attachment,
+        return text, {"mode": mode, "attachment": attachment, "receipt":receipt,
                       "room_theme": reply.get("room_theme"), "room_note": reply.get("room_note"),
                       "home_item": await prepare_home_item(profile, reply, person["id"])}
 
@@ -2141,6 +2210,7 @@ def register(app, relay):
                         if proactive_group and not capabilities.permission(
                                 db, current["id"], "contact", "execute", source="group_idle"):
                             continue
+                        desire_hint = contact_desire(db,current) if direct and not scene_round else None
                         has_ob = direct and not scene_round and bool(profile.get("ob_server"))
                         ob_read = has_ob and capabilities.permission(db, current["id"], "ob", "read", source="message_ob")
                         ob_write = has_ob and capabilities.permission(db, current["id"], "ob", "write")
@@ -2153,7 +2223,7 @@ def register(app, relay):
                     local_time = datetime.now(ZoneInfo(rule["zone"])).isoformat(timespec="minutes")
                     try:
                         payload = {
-                            "route": current["model_route"], "contact_id": current["id"],
+                            "receipt_requested":True, "desire_hint":desire_hint, "route": current["model_route"], "contact_id": current["id"],
                             "name": current["name"], "notes": current["notes"], "history": history, "turn_ids": turn_ids,
                             "call_mode": call_mode, "worldbook_section": book_section,
                             "worldbook_enabled": book_decision["allowed"],
@@ -2340,6 +2410,11 @@ def register(app, relay):
                                   score if index == len(lines) - 1 else None,
                                   json.dumps(family_context, ensure_ascii=False) if index == 0 and family_context else None,
                                   quote if index == 0 else None, scene_round))
+                            if not index:
+                                if reply.get("receipt"):
+                                    db.execute("UPDATE emoi_v2_messages SET receipt=? WHERE id=?",(receipt_json(reply),ident))
+                                if desire_hint:
+                                    contact_desire(db,current,delivered=ident)
                             reply_ids.append(ident)
                         if extra_pat:
                             pat_id = str(uuid4())
@@ -3602,6 +3677,7 @@ def register(app, relay):
     def moment_view(row):
         result = dict(row)
         result["attachment"] = json.loads(row["attachment"]) if row["attachment"] else None
+        result["receipt"] = json.loads(result.get("receipt") or "null")
         result["audience"] = json.loads(row["audience"]) if row["audience"] is not None else None
         return result
 
@@ -3710,7 +3786,7 @@ def register(app, relay):
                 if not cursor:
                     raise HTTPException(422, "动态历史位置无效")
             rows = db.execute("""
-                SELECT m.id,m.text,m.created_at AS createdAt,m.contact_id,c.name AS author,m.attachment,m.audience
+                SELECT m.id,m.text,m.created_at AS createdAt,m.contact_id,c.name AS author,m.attachment,m.audience,m.receipt
                 FROM emoi_v2_moments m LEFT JOIN emoi_v2_contacts c ON c.id=m.contact_id
                 WHERE m.deleted_at IS NULL AND (? IS NULL OR (m.created_at,m.id)<(?,?))
                   AND (?='' OR instr(lower(m.text),lower(?))>0 OR instr(lower(coalesce(c.name,'我')),lower(?))>0)

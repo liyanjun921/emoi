@@ -822,6 +822,7 @@ function openMoments(initialPhotos){
    };
    controls.append(remove);card.append(controls);
    if(post.text)card.append(create('p','ep-moment-copy',window.EmoiRich.withoutEmoji(post.text)));
+   if(post.receipt&&window.EmoiUsage)card.append(window.EmoiUsage.receipt(post.receipt));
    const pictures=post.attachment?.kind==='collection'?post.attachment.items:
     post.attachment?.kind==='image'?[post.attachment]:[];
    if(pictures.length){

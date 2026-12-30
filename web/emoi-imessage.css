@@ -426,3 +426,19 @@ body .ep-whisper-device.has-device[open]{display:flex;flex-direction:column;widt
 .em-daily select{border:1px solid #afc6dc;border-radius:12px;background:white;padding:8px;color:#203b57}
 .em-permission{padding:8px 0;border-bottom:1px solid #38577522;font-size:14px}
 .em-permission span{flex:1}
+
+.emoi-receipt{font-size:11px;line-height:1.65;color:#4b6379;overflow-wrap:anywhere;max-width:min(100%,30rem)}
+.emoi-receipt summary{cursor:pointer;padding:4px 2px;min-height:22px}
+.emoi-receipt[open]{background:rgba(245,249,253,.96);border:1px solid #dce7f0;border-radius:14px;padding:6px 12px 12px}
+.emoi-receipt strong,.emoi-receipt span,.emoi-stat>*{display:block;white-space:pre-wrap}
+.emoi-receipt strong{margin-top:7px;color:#284863}
+.emoi-meter{width:min(90vw,400px);max-height:80dvh;padding:0;border:1px solid #dce7ef;border-radius:22px;background:#f6faff;color:#26445c;line-height:1.6}
+.emoi-meter::backdrop{background:#1c334750;backdrop-filter:blur(4px)}
+.emoi-meter header{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#fff;position:sticky;top:0}
+.emoi-meter h3,.emoi-meter h4,.emoi-meter p,#emoiQuota h4{margin:0}
+.emoi-meter-content,#emoiQuota{display:grid;gap:12px;font-size:13px;overflow-wrap:anywhere}
+.emoi-meter-content{padding:16px 18px 20px}
+.emoi-stat{background:#e5eff885;border-radius:14px;padding:10px 12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.emoi-meter a,#emoiQuota a{color:#226496}
+#emoiQuota label:has(input[type=checkbox]){display:block}
+#emoiQuota input[type=checkbox]{width:auto;vertical-align:middle}

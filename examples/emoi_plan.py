@@ -5,6 +5,7 @@ import json
 import httpx
 from fastapi import HTTPException, Request
 
+from emoi_usage import limits
 from emoi_auth import PlanError, PlanStore, RESOURCE, start_login
 
 
@@ -85,18 +86,25 @@ async def models(store=None):
 
 async def chat(route, messages, tools, sink=None, store=None, gate=None):
     store = store or PlanStore()
-    auth = await asyncio.to_thread(store.access)
+    auth = (await asyncio.to_thread(store.access, route["account_id"]) if route.get("account_id")
+            else await asyncio.to_thread(store.access))
     if not route.get("model"):
         raise PlanError(422, "请先从 ChatGPT 账户可用模型中选择一个模型")
     if gate:
         gate()
     body = response_body(route["model"], messages, tools)
+    if route.get("summary"):
+        body["reasoning"] = {"summary":"auto"}
     parts, terminal = [], None
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30), trust_env=True) as client:
             async with client.stream("POST", RESOURCE + "/responses", headers={"Authorization": "Bearer " + auth["access_token"], "Content-Type": "application/json"}, json=body) as response:
                 if response.status_code >= 300:
-                    raise failure(response.status_code)
+                    err = failure(response.status_code)
+                    delay = getattr(response,"headers",{}).get("retry-after","")
+                    if delay.isdigit() and len(delay)<=8:
+                        err.retry_after = min(86400,max(1,int(delay)))
+                    raise err
                 async for raw in events(response):
                     if gate:
                         gate()
@@ -135,7 +143,9 @@ async def chat(route, messages, tools, sink=None, store=None, gate=None):
             text = "".join(p.get("text", "") for item in output if item.get("type") == "message" for p in item.get("content", []) if p.get("type") == "output_text")
             if text and sink:
                 await sink(text)
-        return {"text": text.strip(), "thinking": "", "tool_calls": calls, "usage": terminal.get("usage", {}), "responses_items": output, "billing_mode": "chatgpt_plan"}
+        summary = "\n".join(p["text"] for item in output if item.get("type")=="reasoning"
+                            for p in (item.get("summary") or []) if p.get("type")=="summary_text" and isinstance(p.get("text"),str))
+        return {"text": text.strip(), "public_summary":summary[:1200],"limits":limits(response), "thinking": "", "tool_calls": calls, "usage": terminal.get("usage", {}), "responses_items": output, "billing_mode": "chatgpt_plan"}
     except PlanError:
         raise
     except asyncio.CancelledError:
