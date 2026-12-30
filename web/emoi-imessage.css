@@ -466,12 +466,12 @@ dialog.ep-native>header strong{flex:1;font-size:15px;white-space:nowrap;overflow
 dialog.ep-native button{border:0;color:#215578;background:#fff;border-radius:13px;font-size:14px;padding:9px;min-height:42px}
 dialog.ep-native button:active{background:#dfedf7}
 dialog.ep-native iframe{border:0;width:100%;flex:1;min-height:0;background:white}
-.ep-native-list{flex:1;overflow:auto;overscroll-behavior:contain;padding:12px 17px calc(22px + env(safe-area-inset-bottom))}
-.ep-native-list input{position:sticky;top:0;width:100%;background:white;border:1px solid #bdcfde;border-radius:14px;padding:12px;color:#17394f;font-size:16px}
-.ep-native-list p{font-size:13px;color:#53697c;line-height:1.65;margin:12px 0}
-.ep-native-list section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,43%),1fr));gap:8px;margin-top:20px}
-.ep-native-list h3{grid-column:1/-1;margin:0 0 3px;font-size:16px}
-.ep-native-list section button{text-align:left;padding:13px;background:#fff;border:1px solid #e0e9f0}
+dialog.ep-native .ep-native-list{flex:1;overflow:auto;overscroll-behavior:contain;padding:12px 17px calc(22px + env(safe-area-inset-bottom))}
+dialog.ep-native .ep-native-list input{position:sticky;top:0;width:100%;background:white;border:1px solid #bdcfde;border-radius:14px;padding:12px;color:#17394f;font-size:16px}
+dialog.ep-native .ep-native-list p{font-size:13px;color:#53697c;line-height:1.65;margin:12px 0}
+dialog.ep-native .ep-native-list section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,43%),1fr));gap:8px;margin-top:20px}
+dialog.ep-native .ep-native-list h3{grid-column:1/-1;margin:0 0 3px;font-size:16px}
+dialog.ep-native .ep-native-list section button{text-align:left;padding:13px;background:#fff;border:1px solid #e0e9f0}
 @media(max-width:700px){dialog.ep-native{border-radius:0}}
 @media(max-width:355px){#emoiPhoneView .ep-fast button{font-size:12px;padding:0 4px}.ep-fast svg{display:none}}
 @media(max-width:699px){
@@ -480,3 +480,18 @@ dialog.ep-native iframe{border:0;width:100%;flex:1;min-height:0;background:white
  body[data-ui-mode=phone] #emoiPhoneView .ep-home-bottom{gap:6px;padding-top:5px}
  body[data-ui-mode=phone] #emoiPhoneView .ep-home-bottom .ep-dock{min-height:58px;padding:4px}
 }
+/* Original AionsHome launchers stay in the current page's scroll container. */
+.ep-aions-panel{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;grid-column:1/-1;max-width:100%;box-sizing:border-box;margin:6px 0 12px;padding:8px 10px;border:1px solid #7597ad38;border-radius:16px;background:#9ebacd13;font:14px/1.5 system-ui;text-align:left;min-width:0;flex-shrink:0}
+.ep-aions-panel .ep-aions-links{display:flex;align-items:center;gap:6px;overflow:auto;max-width:100%;scrollbar-width:thin;flex:1 1 auto}
+.ep-aions-panel small{font:12px/1.5 system-ui;opacity:.76}
+.ep-aions-panel .ep-aions-links button,.ep-aions-panel details button{display:inline-flex;align-items:center;flex:none;gap:6px;color:inherit;font:500 14px system-ui;min-height:40px;background:#84a9c31a;border:none;border-radius:12px;padding:5px 10px;width:auto}
+.ep-aions-panel details{width:100%;min-width:0;background:none;padding:0;border:none}
+.ep-aions-panel details summary{cursor:pointer;padding:7px 0;font-weight:500;min-height:24px}
+.ep-aions-panel details>button{margin-right:10px}
+.ep-aions-panel details>div{max-height:min(40dvh,360px);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.ep-aions-panel details>div>div{padding:10px 2px;display:grid;gap:3px;border-top:1px solid #87a4bc30}
+.ep-aions-panel details>div>div:first-child{margin-top:6px}
+dialog.ep-native .ep-native-list section button{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+dialog.ep-native .ep-native-list img,.ep-aions-panel img,.ep-list-avatar img[width="28"]{width:28px;height:28px;flex:none;object-fit:contain;border-radius:7px}
+#emoiPhoneView .ep-app-section[hidden]{display:none!important}
+#emoiPhoneView .ep-original-apps>summary{padding:15px 6px;cursor:pointer;font-size:15px;font-weight:500}

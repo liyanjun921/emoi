@@ -44,6 +44,20 @@ def check(browser, server, width):
 
     def api(route):
         path, method = urlparse(route.request.url).path, route.request.method
+        if path.endswith("/aionshome"):
+            return route.fulfill(json={"installed":True,"groups":{"生活":{"/family-dynamics":"家庭动态"}}})
+        if path.endswith("/aionshome/live/family"):
+            return route.fulfill(json={"items":[{"text":"<b>原版记录样本</b>","detail":"从原版同步","time":1741234567}]})
+        if path.endswith("/aionshome/launch"):
+            assert route.request.post_data_json == {"path":"/family-dynamics","embedded":True}
+            return route.fulfill(json={"url":"https://native.invalid/__emoi/session","ticket":"fixture"})
+        if path.endswith("/aionshome/groups"):
+            return route.fulfill(json={"rooms":[{"id":"example","title":"旧时光","count":1}]})
+        if path.endswith("/aionshome/groups/example"):
+            return route.fulfill(json={"room":{"id":"example","title":"旧时光","type":"group"},"messages":[]})
+        if path.endswith("/conversations/import-aionshome"):
+            assert route.request.post_data_json["preview"]
+            return route.fulfill(json={"roles":["aion"],"new":1,"first":1700000000,"last":1700000001})
         if path.endswith("/v2/contacts"):
             return route.fulfill(json={"contacts":contacts})
         if path.endswith("/v2/conversations"):
@@ -197,6 +211,7 @@ def check(browser, server, width):
             return route.fulfill(body=IMAGE,content_type="image/png")
         return route.fulfill(json={"invite":None,"contacts":[],"conversations":[],"items":[],"connections":[],"servers":[],"albums":[]})
     page.route("**/relay/**",api)
+    page.route("https://native.invalid/**",lambda r:r.fulfill(body="native",content_type="text/html"))
     page.goto(f"http://127.0.0.1:{server.server_port}/")
     page.wait_for_function("window.EmoiUiMode && document.body.dataset.phoneScreen==='home'")
     if width>500:
@@ -276,6 +291,13 @@ def check(browser, server, width):
     expect(page.get_by_role("button",name="设置每周提醒")).to_be_visible()
 
     page.evaluate("window.EmoiUiMode.openApp('family', {day:'2026-12-09'})")
+    panel=page.locator("#emoiPhoneView .ep-aions-panel")
+    panel.locator("summary").click()
+    expect(panel.get_by_text("<b>原版记录样本</b>",exact=True)).to_be_visible()
+    panel.locator("[data-path='/family-dynamics']").click()
+    expect(page.locator("dialog.ep-native iframe")).to_be_visible()
+    page.locator("dialog.ep-native").get_by_role("button",name="返回").click()
+    expect(panel.get_by_text("从原版同步",exact=False)).to_be_visible()
     expect(page.get_by_text("专属心愿",exact=True)).to_be_visible()
     expect(page.get_by_role("checkbox",name="选入回顾 · 专属心愿")).to_have_count(0)
     page.get_by_label("动态归属").select_option(label="可共享")
@@ -312,7 +334,22 @@ def check(browser, server, width):
     family_apps = page.locator(".ep-app-section").filter(has=page.get_by_role("heading",name="家庭生活",exact=True))
     for label in ("日程监督","家庭动态","许愿池","爱的印记","小厨房","会客室","小红书","逛淘宝","健康","奥罗丝财团"):
         expect(family_apps.get_by_text(label,exact=True)).to_be_visible()
+    expect(page.locator('[data-entry^="native/"]')).to_have_count(57)
+    query=page.get_by_label("查找应用")
+    query.fill("聊天室")
+    expect(page.locator('[data-entry="native/chatroom"]')).to_be_visible()
+    query.fill("SVAKOM")
+    expect(page.locator('[data-entry="native/toys/svakom"]')).to_be_visible()
+    expect(page.locator('[data-entry="native/chatroom"]')).to_be_hidden()
+    page.evaluate("window.EmoiUiMode.openApp('chat')")
+    page.get_by_role("button",name="发起聊天",exact=True).click()
+    page.get_by_role("button",name="导入 AionsHome 群聊").click()
+    page.get_by_role("button",name="从原版选群").click()
+    page.get_by_label("选择原版群聊").select_option("example")
+    expect(page.get_by_text("1 条待导入",exact=False)).to_be_visible()
+    page.locator("dialog[open]").get_by_role("button",name="关闭",exact=True).click()
     page.evaluate("window.EmoiUiMode.openApp('health')")
+    expect(page.locator(".ep-aions-panel [data-path='/health']")).to_be_visible()
     expect(page.get_by_label("健康指标")).to_have_value("weight")
     page.get_by_label("测量值").fill("61.5")
     page.get_by_role("button",name="保存记录").click()
@@ -343,12 +380,12 @@ def check_offline_assets(browser, server):
     page.goto(f"http://127.0.0.1:{server.server_port}/")
     page.wait_for_function("Boolean(navigator.serviceWorker.controller)", timeout=15000)
     cached = page.evaluate("""async () => {
-        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v102-'));
+        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v103-'));
         const assets = await (await caches.open(cache)).keys();
         return assets.map(request => new URL(request.url).pathname + new URL(request.url).search);
     }""")
     assert {'/aionshome/toy-sosexy.html?v=98','/aionshome/emoi-bridge.js?v=98','/emoi-whisper-device.js?v=98'} <= set(cached)
-    assert {'/emoi-phone.js?v=100','/emoi-imessage.js?v=100','/emoi-usage.js?v=99'} <= set(cached), cached
+    assert {'/emoi-phone.js?v=103','/aionshome/catalog.js?v=103','/emoi-imessage.js?v=100','/emoi-usage.js?v=99'} <= set(cached), cached
     assert {"/emoi-qq.js?v=95", "/emoi-capabilities.js?v=95", "/emoi-home-activities.js?v=95", "/emoi-family.js?v=98"} <= set(cached), cached
     assert {"/emoi-worldbooks.js?v=96.1", "/emoi-health.js?v=96", "/emoi-funds.js?v=96", "/emoi-research.js?v=96", "/emoi-home-features.js?v=96"} <= set(cached), cached
     workspace.set_offline(True)

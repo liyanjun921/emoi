@@ -268,6 +268,9 @@ function openImport(make,people,onImport){
  const title=make('header');title.append(make('strong','','导入 AionsHome 群聊'));
  const close=make('button','ep-space-action','关闭');close.type='button';close.onclick=()=>dialog.close();title.append(close);
  const info=make('p','ep-reality-hint','选择 AionsHome 群聊消息的 JSON。同一来源可分批补导，打包的图片、语音和视频会随原话导入。旧群也可以补附件。');
+ const online=make('button','ep-space-action','从原版选群');online.type='button';
+ const picker=make('select');picker.hidden=true;picker.setAttribute('aria-label','选择原版群聊');
+ form.append(online,picker);
  const file=field(make,form,'群聊原话 JSON',make('input'));file.type='file';file.accept='.json,application/json';file.required=true;
  const preview=make('button','ep-space-action','检查文件');preview.type='button';form.append(preview);
  const settings=make('div','ep-group-import-settings');settings.hidden=true;
@@ -277,23 +280,39 @@ function openImport(make,people,onImport){
  const status=createStatus(make);
  form.prepend(title,info);form.append(settings,apply,status);dialog.append(form);document.body.append(dialog);
  let archive,selectors=[],ticket=0;
- file.onchange=()=>{++ticket;archive=null;settings.hidden=true;apply.disabled=true;status.textContent=''};
+ function reset(){++ticket;archive=null;settings.hidden=true;apply.disabled=true;status.textContent=''}
+ file.onchange=()=>{reset();file.required=true;picker.value=''};
+ online.onclick=async()=>{
+  reset();const turn=ticket;online.disabled=true;picker.hidden=true;status.textContent='正在读取原版普通群聊…';
+  try{
+   const {rooms}=await relay().request('/emoi/aionshome/groups',{cache:'no-store'});
+   if(turn!==ticket||!dialog.open)return;
+   picker.replaceChildren(new Option('选择原版普通群聊',''));
+   for(const room of rooms)picker.append(new Option(room.title+' · '+room.count+' 条',room.id));
+   picker.hidden=!rooms.length;
+   status.textContent=rooms.length?'选择后预览原话和可读取的附件。未打包的附件可用 JSON 补导。':'原版暂无普通群聊。';
+  }catch(error){if(turn===ticket)status.textContent=error.message}
+  finally{online.disabled=false}
+ };
+ picker.onchange=()=>{reset();file.value='';file.required=!picker.value;if(picker.value)void inspect(picker.value)};
  async function post(body){
   if(!relay()?.enabled)throw Error('请先连接 Émoi 服务器。');
   return relay().request(route+'/import-aionshome',{method:'POST',body:JSON.stringify(body),timeout:40000});
  }
- preview.onclick=async()=>{
-  const picked=file.files[0];if(!picked){status.textContent='请先选择 JSON 文件。';return}
-  if(picked.size>8*1024*1024-4096){status.textContent='请选择小于 8 MiB 的导出文件。';return}
-  const turn=++ticket;preview.disabled=apply.disabled=true;file.disabled=true;settings.hidden=true;
+ preview.onclick=()=>inspect(picker.value);
+ async function inspect(room){
+  const picked=file.files[0];if(!room&&!picked){status.textContent='请先选择 JSON 文件。';return}
+  if(picked?.size>8*1024*1024-4096){status.textContent='请选择小于 8 MiB 的导出文件。';return}
+  const turn=++ticket;picker.disabled=online.disabled=preview.disabled=apply.disabled=true;file.disabled=true;settings.hidden=true;
   try{
    status.textContent='正在检查原话…';
-   const data=JSON.parse(await picked.text());
+   const data=room?await relay().request('/emoi/aionshome/groups/'+encodeURIComponent(room),{cache:'no-store',timeout:40000}):JSON.parse(await picked.text());
+   if(turn!==ticket||!dialog.open)return;
    const check=await post({preview:true,archive:data});
    if(turn!==ticket||!dialog.open)return;
    archive=data;const originalTitle=typeof data.room?.title==='string'?data.room.title:'';
    name.disabled=!!check.existing;
-   name.value=check.existing?.title||(originalTitle||picked.name.replace(/\.json$/i,'')).slice(0,80)||'AionsHome 旧群';
+   name.value=check.existing?.title||(originalTitle||picked?.name.replace(/\.json$/i,'')).slice(0,80)||'AionsHome 旧群';
    mapping.replaceChildren();
    const legacy=check.existing&&check.existing.mapping===null;
    const roles=legacy?['aion','connor']:check.roles.length?check.roles:check.existing?[]:['aion'];
@@ -311,17 +330,17 @@ function openImport(make,people,onImport){
     check.media_unavailable_rows?check.media_unavailable_rows+' 条还有附件未打包':''].filter(Boolean).join(' · ');
    settings.hidden=false;apply.disabled=false;
   }catch(error){status.textContent='无法预览。'+error.message}
-  finally{preview.disabled=file.disabled=false}
+  finally{picker.disabled=online.disabled=preview.disabled=file.disabled=false}
  };
  form.onsubmit=async event=>{
   event.preventDefault();if(!archive||apply.disabled)return;
-  apply.disabled=preview.disabled=file.disabled=close.disabled=true;status.textContent='正在导入…';
+  picker.disabled=online.disabled=apply.disabled=preview.disabled=file.disabled=close.disabled=true;status.textContent='正在导入…';
   try{
    const result=await post({title:name.value,mapping:Object.fromEntries(selectors.filter(([,select])=>select.value).map(([role,select])=>[role,select.value])),archive});
    dialog.close();onImport(result.conversation);
    window.dispatchEvent(new CustomEvent('emoi-notice',{detail:'已导入 '+result.imported+' 条原话、'+(result.media_imported||0)+' 份附件。'}));
   }catch(error){status.textContent=error.message}
-  finally{apply.disabled=preview.disabled=file.disabled=close.disabled=false}
+  finally{picker.disabled=online.disabled=apply.disabled=preview.disabled=file.disabled=close.disabled=false}
  };
  dialog.addEventListener('cancel',event=>{if(close.disabled)event.preventDefault()});
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();

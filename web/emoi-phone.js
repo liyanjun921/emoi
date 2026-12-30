@@ -1013,7 +1013,8 @@ function openMessages(){
  const start=homeTextButton('发起聊天',openMessageRecipients);start.classList.add('ep-start-chat');
  heading.append(start);list.append(heading,search,rows,recordTools,companions);
  const legacy=homeTextButton('原有会话',openLegacy);legacy.className='ep-messages-legacy';
- list.append(legacy);root.append(top,list,messageNavigation('messages'));
+ const native=create('div','ep-native-messages');window.EmoiAionsHome?.mount(native,'messages');
+ list.append(native,legacy);root.append(top,list,messageNavigation('messages'));
 }
 
 async function importAionsGroup(){
@@ -1419,7 +1420,7 @@ function openSettings(){
  }));
  body.prepend(listItem('native','AionsHome 原版应用','打开原版服务与设备控制','apps',()=>window.EmoiAionsHome.directory()));body.append(rows);
  const priv=create('div','ep-privacy-note');priv.innerHTML=icon('shield')+'<p>界面模式与联系人草稿保存在当前浏览器，不会清空 Émoi 原有聊天或记忆。切换模式不重建服务。</p>';
- body.append(priv);root.append(body);
+ body.append(priv);root.append(body);window.EmoiAionsHome?.mount(body,'settings');
 }
 function openOb(person=null){
  $('#connectionDialog')?.close();
@@ -1455,9 +1456,10 @@ function openSpace(name,id){
  setScreen(name==='room'&&id?'room-detail':name);
  const root=view();root.className='ep-view ep-list-screen ep-space';
  const result=window.EmoiSpaces.open(root,name,spaceActions(),id);
- if(['world','play','room'].includes(name)){
+ if(['world','play','room','study','story'].includes(name)){
   const host=root.querySelector('.ep-flat-content,.ep-space-body');
   window.EmoiAionsHome?.mount(host,name);
+  if(name==='world')window.EmoiAionsHome?.mount(host?.querySelector('.ep-reality'),'devices');
  }
  return result;
 }
@@ -1467,7 +1469,7 @@ function openMore(){
  const body=create('div','ep-list-scroll');
  const query=create('input','ep-messages-search');query.type='search';query.placeholder='查找应用';query.setAttribute('aria-label','查找应用');
  body.append(query,listItem('native','AionsHome 原版应用','生活、书房、媒体、游戏、记忆、设备','apps',()=>window.EmoiAionsHome.directory()));
- query.oninput=()=>{for(const section of body.querySelectorAll('section')){let count=0;for(const b of section.querySelectorAll('button')){b.hidden=!b.textContent.toLowerCase().includes(query.value.trim().toLowerCase());if(!b.hidden)count++}section.hidden=!count}};
+ query.oninput=()=>{for(const section of body.querySelectorAll('section')){let count=0;for(const b of section.querySelectorAll('button')){b.hidden=!(b.textContent+' '+(b.dataset.alias||'')).toLowerCase().includes(query.value.trim().toLowerCase());if(!b.hidden)count++}section.hidden=!count}};
  const groups=[
  ['常用应用',apps.filter(app=>!['more','contacts','checklist'].includes(app.id)).map(app=>[app.id,app.label,app.icon])],
  ['家庭生活',[['routine','日程监督','calendar'],['family','家庭动态','journal'],['wish','许愿池','heart'],
@@ -1481,6 +1483,24 @@ function openMore(){
  for(const [id,label,iconName] of items)s.append(listItem(id,label,'',iconName,()=>id==='connection'?openConnection():id==='legacy'?openLegacy():openApp(id)));
  body.append(s);
  }
+ const native=window.EmoiAionsHome;
+ for(const [group,items] of Object.entries(native?.groups||{})){
+  const section=create('section','ep-app-section'),fold=create('details','ep-original-apps');
+  fold.append(create('summary','','AionsHome · '+group+' ('+Object.keys(items).length+')'));section.append(fold);
+  for(const [path,label] of Object.entries(items)){
+   const b=listItem('native'+path,label,'原版 · '+group,'apps',()=>native.directory(path));
+   b.dataset.alias=native.keywords(path);
+   const img=native.artwork(path);if(img)b.querySelector('.ep-list-avatar').replaceChildren(img);
+   fold.append(b);
+  }
+  body.append(section);
+ }
+ const empty=create('p','ep-reality-hint','没有找到应用，试试其他名称');empty.hidden=true;body.append(empty);
+ const filter=query.oninput;
+ query.oninput=()=>{
+  filter();empty.hidden=!!body.querySelector('section:not([hidden])');
+  for(const fold of body.querySelectorAll('details.ep-original-apps'))fold.open=!!query.value.trim()&&!fold.parentNode.hidden;
+ };
  root.append(body);
 }
 function openConnection(selector){
@@ -1512,12 +1532,13 @@ function openApp(id,options){
  if(id==='contacts')return openContacts();
  if(id==='settings')return openSettings();
  if(id==='inbox'){setScreen(id);return window.EmoiNotifications.open(view(),spaceActions());}
- if(id==='qq-groups'){setScreen(id);return window.EmoiQQ.open(view(),spaceActions())}
- if(id==='guest-visits'){setScreen(id);return window.EmoiGuestVisits.open(view(),spaceActions())}
- if(id==='image-studio'){setScreen(id);return window.EmoiImageStudio.open(view(),spaceActions())}
- if(id==='taobao'||id==='xiaohongshu'){setScreen(id);return window.EmoiResearch.open(view(),spaceActions(),id)}
- if(id==='fund'){setScreen(id);return window.EmoiFunds.open(view(),spaceActions())}
- if(id==='health'){setScreen(id);return window.EmoiHealth.open(view(),spaceActions())}
+ const linked={'qq-groups':window.EmoiQQ,'guest-visits':window.EmoiGuestVisits,'image-studio':window.EmoiImageStudio,
+  taobao:window.EmoiResearch,xiaohongshu:window.EmoiResearch,fund:window.EmoiFunds,health:window.EmoiHealth};
+ if(Object.hasOwn(linked,id)){
+  setScreen(id);const root=view(),result=linked[id].open(root,spaceActions(),id);
+  window.EmoiAionsHome?.mount(root.querySelector('.ep-list-scroll'),id);
+  return result;
+ }
  if(id==='health-legacy')return launchPage('health');
  if(id==='albums')return window.EmoiAlbums?.open({root:(setScreen('albums'),view()),header:header('相册',openHome),contacts,
   options,sharePhotos:(panel,attachment)=>shareWorkspaceAttachment(panel,{...attachment,title:'相册照片'}),postPhotos:openMoments});

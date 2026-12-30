@@ -23,13 +23,14 @@ from fastapi import HTTPException, Request, Response
 
 try:
     from . import emoi_capabilities, emoi_home_events, emoi_worldbooks, home_funds, home_health, home_research
-    from . import emoi_aionshome, emoi_epub, emoi_reality, home_catalog, home_creative_media, home_features, home_guest, home_kitchen, home_play, home_scenarios, home_story, home_trips, home_wallet
+    from . import emoi_aions_live, emoi_aionshome, emoi_epub, emoi_reality, home_catalog, home_creative_media, home_features, home_guest, home_kitchen, home_play, home_scenarios, home_story, home_trips, home_wallet
     from . import home_album, home_composition, home_family, home_media_library, home_reading, home_schedule, home_trip_memories
 except ImportError:
     import emoi_capabilities
     import emoi_home_events
     import emoi_worldbooks
     import emoi_aionshome
+    import emoi_aions_live
     import emoi_epub
     import emoi_reality
     import home_album
@@ -518,6 +519,8 @@ def register(app, relay):
             return emoi_aionshome.origin(config.get("origin"))
         except (OSError, ValueError, AttributeError):
             return ""
+
+    emoi_aions_live.register(app, relay, aions_origin)
 
     @app.get("/emoi/aionshome")
     def aions_home(request: Request):
