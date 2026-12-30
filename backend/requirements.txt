@@ -7,3 +7,4 @@ httpx==0.28.1
 pywebpush==2.3.0
 py-vapid==1.9.4
 cryptography==50.0.0
+PyJWT[crypto]==2.15.1

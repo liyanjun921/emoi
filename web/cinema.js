@@ -63,14 +63,26 @@ function drawPartner(host){
  void update();poll=setInterval(update,8000);
 }
 function drawShare(host){
- const panel=el('section','cinema-share'),head=el('div','cinema-share-head'),copy=el('p','cinema-hint','为同帧签发独立访问令牌。它只允许访问影院，不会暴露 Émoi 主密钥。');
- const site='https://emoi-tongframe.confidentcliff4096.chatgpt.site',link=el('a','','打开同帧 ↗');
- link.href=site;link.target='_blank';link.rel='noopener noreferrer';
- head.append(el('h3','','与同帧共享'),link,btn('创建 24 小时连接',()=>action(()=>create(site)),'primary-button'));
- panel.append(btn('为旧账号同帧签发',()=>action(()=>create('https://xlc-cinema-web.uzhem20.chatgpt.site')),'quiet-button'));
- panel.append(head,copy);
- const status=el('p','cinema-hint','正在读取连接状态…'),reveal=el('div','cinema-share-reveal'),list=el('div','cinema-share-tokens');
- panel.append(status,reveal,list);host.append(panel);
+ const panel=el('section','cinema-share'),head=el('div','cinema-share-head'),note=el('p','cinema-hint','正在检查同帧…');
+ const link=el('a','primary-button','打开同帧 ↗'),more=el('details'),summary=el('summary','','连接管理');
+ link.href='https://emoi-tongframe.confidentcliff4096.chatgpt.site';link.target='_blank';link.rel='noopener noreferrer';
+ head.append(el('h3','','ChatGPT · 同帧'),link);
+ let state;
+ const toggle=btn('暂停自动连接',()=>action(async()=>{
+  if(!state)return;
+  if(state.enabled&&!confirm('暂停后，两边账号都不能从同帧进入影院，Émoi 仍可使用。'))return;
+  const result=await post('/site-link',{enabled:!state.enabled});paint(result);
+ }),'quiet-button');
+ function paint(data){
+  state=data;toggle.hidden=!data.configured;
+  toggle.textContent=data.enabled?'暂停自动连接':'恢复自动连接';
+  note.textContent=data.enabled?'已自动连接 · 用授权的 ChatGPT 账号打开同帧即可共用片库、进度和手记。':data.configured?'已暂停同帧，Émoi 仍可独立播放。':'此服务器尚未绑定同帧。';
+ }
+ toggle.hidden=true;
+ api('/site-link').then(paint).catch(()=>{note.textContent='暂时无法确认同帧状态。Émoi 仍可独立播放。'});
+ const legacy=el('details'),status=el('p','cinema-hint',''),reveal=el('div','cinema-share-reveal'),list=el('div','cinema-share-tokens');
+ legacy.append(el('summary','','旧版站点连接'),btn('为旧版站点签发临时连接',()=>action(()=>create('https://xlc-cinema-web.uzhem20.chatgpt.site')),'quiet-button'),status,reveal,list);
+ more.append(summary,toggle,legacy);panel.append(head,note,more);host.append(panel);
  async function refresh(){
   const result=await api('/access-tokens');
   list.replaceChildren();
@@ -102,7 +114,7 @@ function drawShare(host){
   reveal.append(input,actions,el('p','cinema-hint','不要把令牌发到聊天记录或公开页面。若遗失，请撤销后重新创建。'));
   await refresh();
  }
- refresh().catch(e=>{status.textContent='共享连接管理暂不可用：'+e.message});
+ legacy.ontoggle=()=>{if(legacy.open)refresh().catch(e=>{status.textContent='旧版连接管理暂不可用：'+e.message})};
 }
 async function nativeCinema(){
  const relay=ctx.relay;

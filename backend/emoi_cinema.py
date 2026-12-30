@@ -32,7 +32,10 @@ RESOURCE_PATH = re.compile(r'media/[a-f0-9]{24}/(?:stream|subtitles/[A-Za-z0-9_-
 RESOURCE_TICKET_TTL = 6 * 60 * 60
 
 
-SITE = 'https://emoi-tongframe.confidentcliff4096.chatgpt.site'
+if __package__:
+    from .emoi_cinema_site import SITE,register_site
+else:
+    from emoi_cinema_site import SITE,register_site
 
 
 class CinemaCors:
@@ -88,6 +91,7 @@ def register(app, relay):
     else:
         from emoi_cinema_native import register_native
     register_native(app,check_owner_auth,BASE)
+    site_auth,site_resource=register_site(app,database_path,check_owner_auth)
 
     def check_cinema_auth(request: Request, scope: str):
         authorization = request.headers.get('authorization', '')
@@ -97,6 +101,8 @@ def register(app, relay):
             return 'owner'
         if not token:
             raise HTTPException(401, 'unauthorized')
+        if token.count('.')==2 and len(token)<=1280:
+            return site_auth(request,token)
         if len(token) > 512:
             raise HTTPException(401, '影院访问令牌无效')
         ensure_token_table()
@@ -243,7 +249,9 @@ def register(app, relay):
         now = int(datetime.now(timezone.utc).timestamp())
         if expires <= now or expires > now + RESOURCE_TICKET_TTL:
             raise HTTPException(401, '影院资源地址已过期或无效')
-        if actor != 'owner':
+        if actor.startswith('site.'):
+            site_resource(request,actor)
+        elif actor != 'owner':
             ensure_token_table()
             with sqlite3.connect(database_path(), timeout=10) as db:
                 row = db.execute('select expires_at, revoked_at, origin, scopes from emoi_cinema_tokens where id = ?', (actor,)).fetchone()
