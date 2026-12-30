@@ -32,7 +32,26 @@ RESOURCE_PATH = re.compile(r'media/[a-f0-9]{24}/(?:stream|subtitles/[A-Za-z0-9_-
 RESOURCE_TICKET_TTL = 6 * 60 * 60
 
 
+SITE = 'https://emoi-tongframe.confidentcliff4096.chatgpt.site'
+
+
+class CinemaCors:
+    """The private Site may only use cinema endpoints with a scoped token."""
+    def __init__(self, app):
+        from fastapi.middleware.cors import CORSMiddleware
+        self.app = app
+        self.cors = CORSMiddleware(app,allow_origins=[SITE],allow_methods=['*'],allow_headers=['*'],
+                                   expose_headers=['Content-Range','Accept-Ranges','ETag'])
+
+    async def __call__(self, scope, receive, send):
+        if (scope['type']=='http' and scope['path'].startswith(('/relay/emoi/cinema/', '/emoi/cinema/'))
+                and dict(scope['headers']).get(b'origin')==SITE.encode()):
+            return await self.cors(scope, receive, send)
+        return await self.app(scope,receive,send)
+
+
 def register(app, relay):
+    app.add_middleware(CinemaCors)
     lock = asyncio.Lock()
     def database_path():
         return relay.get('DB_PATH') or os.environ.get('RELAY_DB', 'relay.db')
@@ -61,7 +80,7 @@ def register(app, relay):
         authorization = request.headers.get('authorization', '')
         token = authorization[7:].strip() if authorization.startswith('Bearer ') else ''
         owner_secret = relay.get('SECRET', '')
-        if not token or not owner_secret or not hmac.compare_digest(token, owner_secret):
+        if request.headers.get('origin')==SITE or not token or not owner_secret or not hmac.compare_digest(token, owner_secret):
             raise HTTPException(401, 'unauthorized')
 
     if __package__:
@@ -74,7 +93,7 @@ def register(app, relay):
         authorization = request.headers.get('authorization', '')
         token = authorization[7:].strip() if authorization.startswith('Bearer ') else ''
         owner_secret = relay.get('SECRET', '')
-        if token and owner_secret and hmac.compare_digest(token, owner_secret):
+        if request.headers.get('origin')!=SITE and token and owner_secret and hmac.compare_digest(token, owner_secret):
             return 'owner'
         if not token:
             raise HTTPException(401, 'unauthorized')
@@ -91,7 +110,7 @@ def register(app, relay):
         now = datetime.now(timezone.utc)
         if not row or row['revoked_at']:
             raise HTTPException(401, '影院访问令牌无效或已撤销')
-        if (not row['origin'] or row['origin'] not in set(relay.get('ALLOW_ORIGINS') or [])
+        if (not row['origin'] or row['origin'] not in (set(relay.get('ALLOW_ORIGINS') or []) | {SITE})
                 or request.headers.get('origin') != row['origin']):
             raise HTTPException(403, '影院访问令牌不适用于当前网站来源')
         try:
@@ -136,7 +155,7 @@ def register(app, relay):
             raise HTTPException(422, '令牌有效期必须在 60 秒至 24 小时之间')
         label = str(body.get('label', '同帧')).strip()[:80] or '同帧'
         origin = body.get('origin')
-        allowed_origins = set(relay.get('ALLOW_ORIGINS') or [])
+        allowed_origins = (set(relay.get('ALLOW_ORIGINS') or []) | {SITE})
         if not isinstance(origin, str) or origin not in allowed_origins:
             raise HTTPException(422, '必须选择已配置 CORS 白名单中的精确网站 Origin')
         token_id = str(uuid.uuid4())
@@ -232,7 +251,7 @@ def register(app, relay):
                 raise HTTPException(401, '影院访问令牌已失效')
             if 'cinema:read' not in json.loads(row[3]):
                 raise HTTPException(403, '影院访问令牌权限不足')
-            if row[2] not in set(relay.get('ALLOW_ORIGINS') or []) or request.headers.get('origin') != row[2]:
+            if row[2] not in (set(relay.get('ALLOW_ORIGINS') or []) | {SITE}) or request.headers.get('origin') != row[2]:
                 raise HTTPException(403, '影院资源不适用于当前网站来源')
         secret = relay.get('SECRET', '')
         payload = (path + ':' + str(expires) + ':' + actor).encode('utf-8')
@@ -387,6 +406,11 @@ def register(app, relay):
                 actual = {key: room.get(key) for key in ('lastPositionMs', 'playbackState', 'seekVersion')}
                 if expected != actual:
                     return JSONResponse({'code':'PLAYBACK_VERSION_CONFLICT','error':'另一端已修改播放进度，请读取最新房间后重试','current':room}, status_code=409)
+                # Older clients send position but no seek flag. Reset the v2 tick
+                # cursor on a rewind or a jump beyond normal heartbeat spacing.
+                at = playback.get('mediaTimeMs')
+                if isinstance(at,(int,float)) and (at < room['lastPositionMs'] or at-room['lastPositionMs']>12000):
+                    playback['seeked']=True
                 updated = await cinema('POST', '/api/' + path, body=playback)
                 return Response(updated.content, status_code=updated.status_code, media_type='application/json', headers={'cache-control':'no-store'})
         try:

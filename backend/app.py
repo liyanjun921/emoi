@@ -1161,6 +1161,8 @@ async def loop_bind_ob_space(request: Request):
 @app.post("/app/loop/{path:path}")
 async def loop_proxy_post(request: Request, path: str):
     check_auth(request)
+    if path == 'cinema/contact':
+        raise HTTPException(404, 'internal route')
     raw = await request.body()
     body = json.loads(raw) if raw else {}
     return await asyncio.to_thread(loop_json, "/loop/" + path, method="POST", body=body)

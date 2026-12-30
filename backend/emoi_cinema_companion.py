@@ -19,7 +19,14 @@ except ImportError:
     from emoi_continuity import connection
 
 
+if __package__:
+    from . import emoi_cinema_partner as partner
+else:
+    import emoi_cinema_partner as partner
+
+
 def init(path):
+    partner.init(path)
     with connection(path) as db:
         db.executescript('''
         CREATE TABLE IF NOT EXISTS emoi_cinema_guests(
@@ -41,6 +48,8 @@ def register(app, relay):
             response = await client.request(method, target, json=body)
         response.raise_for_status()
         return response.json()
+
+    follow, dispatch = partner.register(app, relay, call)
 
     @app.get('/emoi/cinema/guests')
     async def guests(request: Request):
@@ -105,8 +114,7 @@ def register(app, relay):
                     await deliver(state['pending_text'], state['pending_nonce'], state['pending_time'],json.loads(state['pending_cursors']))
                     return
                 cursors = json.loads(state['cursors'])
-                tick = (await call('POST', f'/api/rooms/{rid}/ai-tick',
-                    {'consumerName': 'GPT' if agent=='gpt' else 'Claude', 'cursors': cursors}))['tick']
+                tick = await partner.viewing(call,room,'GPT' if agent=='gpt' else 'Claude',cursors)
                 upcoming = tick['cursors']
                 human = [m for m in tick['newMessages'] if m['senderKind']=='user']
                 film = tick['playback']['state']=='playing' and bool(tick['dialogueDelta'] or tick['motionEvents'])
@@ -170,6 +178,7 @@ def register(app, relay):
             room = (await call('GET','/api/rooms', timeout=2))['activeRoom']
         except (httpx.HTTPError, KeyError):
             return
+        await follow(room)
         if not room:
             return
         with connection(path) as db:
@@ -177,14 +186,17 @@ def register(app, relay):
         if rows:
             await asyncio.gather(*(run_guest(room,row,generate_fn=generate_fn) for row in rows))
 
-    async def watch():
+    async def poll(fn, delay):
         while True:
             try:
-                await tick()
+                await fn()
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logging.getLogger(__name__).exception('影院共看轮询失败')
-            await asyncio.sleep(8)
+            await asyncio.sleep(delay)
+
+    async def watch():
+        await asyncio.gather(poll(tick, 6), poll(dispatch, 3))
 
     return {'init':lambda:init(path),'tick':tick,'watch':watch}

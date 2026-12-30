@@ -343,7 +343,7 @@ def check_offline_assets(browser, server):
     page.goto(f"http://127.0.0.1:{server.server_port}/")
     page.wait_for_function("Boolean(navigator.serviceWorker.controller)", timeout=15000)
     cached = page.evaluate("""async () => {
-        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v100-'));
+        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v101-'));
         const assets = await (await caches.open(cache)).keys();
         return assets.map(request => new URL(request.url).pathname + new URL(request.url).search);
     }""")

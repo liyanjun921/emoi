@@ -14,6 +14,21 @@ SOURCES=[
 ]
 
 
+def automatic_audio_fallback(server):
+    """Allow one automatic job to proceed visually if the optional audio engine is absent."""
+    text=server.read_text()
+    for match, replacement in [
+        ('profile, { upgrading = false } = {})', 'profile, { upgrading = false, automatic = false } = {})'),
+        ('if (upgrading && !settings.configured) return { ...settings, includeAudio: false };',
+         'if (automatic || (upgrading && !settings.configured)) return { ...settings, includeAudio: false };'),
+        ('body.storyboardProfile, { upgrading });', 'body.storyboardProfile, { upgrading, automatic: body.emoiAutoFollow === true });')
+    ]:
+        if text.count(match)!=1:
+            raise ValueError('Upstream automatic preparation route changed')
+        text=text.replace(match,replacement)
+    server.write_text(text)
+
+
 def vendor(out, cache=None):
     with tempfile.TemporaryDirectory() as work:
         roots=[]
@@ -45,6 +60,7 @@ def vendor(out, cache=None):
         text=server.read_text()
         if text.count(base)!=1: raise ValueError('Upstream message route changed')
         server.write_text(text.replace(base,prefix+'      nonce: body.nonce || null\n'))
+        automatic_audio_fallback(server)
         (upstream/'SOURCE_COMMIT').write_text('upstream_commit='+UPSTREAM+'\nfork_commit='+FORK+'\n')
         shutil.copytree(upstream,out)
 

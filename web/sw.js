@@ -2,7 +2,7 @@
    IMPORTANT: bump CACHE on every front-end change, or installed clients keep the
    old shell (the precached index.html won't refresh until the SW reinstalls). */
 const AI_NAME = "Émoi";
-const CACHE = "emoi-v100-native-cinema";
+const CACHE = "emoi-v101-native-cinema";
 const scopedPrefix = "emoi-v";
 const PRECACHE = [
   "./aionshome/chatroom-markdown.js",
@@ -29,6 +29,7 @@ const PRECACHE = [
   "./assets/water-light.webp", "./assets/lily-water.webp",
   "./assets/water-light-thumb.webp", "./assets/lily-water-thumb.webp",
 ].map(path => {
+  if(path==='./cinema.js') return path+'?v=101';
   if (['./emoi-phone.js', './emoi-imessage.js', './emoi-aionshome.js', './emoi-imessage.css', './cinema.js'].includes(path)) return path+"?v=100";
   if (["./emoi-usage.js","./model-connections.js","./emoi-imessage.js","./emoi-phone.js","./emoi-imessage.css"].includes(path)) return path + "?v=99";
   if (["./cinema-bridge.js", "./cinema-notebook.js", "./cinema.js", "./cinema.css", "./relay-client.js"].includes(path)) return path + "?v=98.1";

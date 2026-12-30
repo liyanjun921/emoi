@@ -40,9 +40,34 @@ async function refresh(){const current=epoch;
  if(room)await refreshRoom();
 }
 
+function drawPartner(host){
+ clearInterval(poll);
+ const panel=el('section','cinema-share'),head=el('div','cinema-share-head'),title=el('h3','','自动共看'),note=el('p','cinema-hint','正在读取共看状态…');
+ const toggle=btn('设置',()=>action(async()=>{
+  const now=await api('/partner');
+  if(now.contact_id!==info?.contact_id||now.configured!==info?.configured)return update();
+  if(now.configured&&!confirm('关闭共看会清除还没送达 OB 的观影记录。确定关闭？'))return;
+  if(!now.configured&&!confirm('开启后，房间留言和已播放片段会交给'+now.name+'的模型，观影记录会写入专属 OB，可能消耗额度。'))return;
+  await post('/partner',{enabled:!now.configured,contact_id:now.contact_id});await update();
+ }));
+ toggle.disabled=true;head.append(title,toggle);panel.append(head,note);host.append(panel);
+ let info;
+ async function update(){
+  try{
+   const r=await api('/partner');info=r;
+   title.textContent=(r.name||'联系人')+' · 自动共看';
+   toggle.disabled=!r.configured&&!r.contact_id;toggle.textContent=r.configured?'关闭共看':'开启共看';
+   note.textContent=r.enabled?[r.following,clock(r.position),'已接话 '+r.replies+' 次',!r.archive?'OB 未授权':r.pending?'OB 待送达 '+r.pending+' 条':r.receipt?'OB 最近写入 '+new Date(r.receipt*1000).toLocaleString('zh-CN'):'等待首条观影记忆'].join(' · '):r.configured?'绑定或授权变化，已暂停。请确认联系人后重新开启。':'开启后，原版影院和同帧都会自动跟片，房间互动进入专属 OB。';
+  }catch(e){note.textContent='共看状态暂不可用';toggle.disabled=true}
+ }
+ void update();poll=setInterval(update,8000);
+}
 function drawShare(host){
  const panel=el('section','cinema-share'),head=el('div','cinema-share-head'),copy=el('p','cinema-hint','为同帧签发独立访问令牌。它只允许访问影院，不会暴露 Émoi 主密钥。');
- head.append(el('h3','','与同帧共享'),btn('创建 24 小时连接',()=>action(create),'primary-button'));
+ const site='https://emoi-tongframe.confidentcliff4096.chatgpt.site',link=el('a','','打开同帧 ↗');
+ link.href=site;link.target='_blank';link.rel='noopener noreferrer';
+ head.append(el('h3','','与同帧共享'),link,btn('创建 24 小时连接',()=>action(()=>create(site)),'primary-button'));
+ panel.append(btn('为旧账号同帧签发',()=>action(()=>create('https://xlc-cinema-web.uzhem20.chatgpt.site')),'quiet-button'));
  panel.append(head,copy);
  const status=el('p','cinema-hint','正在读取连接状态…'),reveal=el('div','cinema-share-reveal'),list=el('div','cinema-share-tokens');
  panel.append(status,reveal,list);host.append(panel);
@@ -61,10 +86,10 @@ function drawShare(host){
   }
   status.textContent='已登记 '+rows.length+' 个连接令牌；明文只在创建时显示一次。';
  }
- async function create(){
+ async function create(origin){
   const issued=await post('/access-tokens',{
    label:'同帧',
-   origin:'https://xlc-cinema-web.uzhem20.chatgpt.site',
+   origin,
    scopes:['cinema:read','cinema:write'],
    ttl_seconds:86400
   });
@@ -101,7 +126,7 @@ async function nativeCinema(){
  };
  frame.src=session.path;dlg.showModal();
 }
-function draw(position){if(!root)return;marksPane=null;sharedNotebook?.dispose();sharedNotebook=null;playerControl?.dispose();playerControl=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root.replaceChildren();const original=btn('打开原版影院 · 放映与换肤',()=>action(nativeCinema),'primary-button');original.style.cssText='width:100%;margin:0 0 12px';root.append(original);drawShare(root);const top=el('div','cinema-top'),intro=el('div','cinema-intro');intro.append(el('div','cinema-heading','把电影放进这一晚'),el('p','cinema-hint','选自己的影片，试播画面和声音，再打开房间。AI 只能收到已播放的片段。'));top.append(intro);
+function draw(position){if(!root)return;marksPane=null;sharedNotebook?.dispose();sharedNotebook=null;playerControl?.dispose();playerControl=null;if(video){video.pause();video.removeAttribute('src');video.load();video=null}if(subtitleUrl){URL.revokeObjectURL(subtitleUrl);subtitleUrl=null}root.replaceChildren();const original=btn('打开原版影院 · 放映与换肤',()=>action(nativeCinema),'primary-button');original.style.cssText='width:100%;margin:0 0 12px';root.append(original);drawPartner(root);drawShare(root);const top=el('div','cinema-top'),intro=el('div','cinema-intro');intro.append(el('div','cinema-heading','把电影放进这一晚'),el('p','cinema-hint','选自己的影片，试播画面和声音，再打开房间。AI 只能收到已播放的片段。'));top.append(intro);
  const actions=el('div','cinema-actions'),input=el('input');input.type='file';input.accept='.mp4,.m4v,.webm,.mov,.mkv';input.hidden=true;input.onchange=()=>{const file=input.files?.[0];input.value='';if(file)action(()=>upload(file))};actions.append(btn('＋ 导入影片',()=>input.click()),btn('重新扫描',()=>action(refreshScan)));top.append(actions,input);root.append(top);
  const progress=el('p','cinema-progress');progress.id='cinemaProgress';root.append(progress);
  const layout=el('div','cinema-layout'),library=el('section','cinema-library'),screen=el('section','cinema-main');library.append(el('h3','','片库 · '+media.length));
