@@ -20,7 +20,7 @@ def check(browser, server, width):
     con = "a" * 32
     contacts = [{"id": a, "name": "甲", "model_route": "gpt", "profile": {"image_connection": con}},
                 {"id": b, "name": "乙", "model_route": "claude", "profile": {}}]
-    rooms = [{"id": group, "kind": "group", "title": "合奏", "members": [a,b], "profile": {}}]
+    rooms = [{"id": group, "kind": "group", "title": "合奏", "members": [a,b], "profile": {"aions_archive_digest":"fixture"}}]
     jobs = []
     moments = []
     friends = []
@@ -42,8 +42,21 @@ def check(browser, server, width):
     page.on("pageerror",lambda error:errors.append(str(error)))
     page.on("dialog",lambda dialog:dialog.accept())
 
+    changed=[]
     def api(route):
         path, method = urlparse(route.request.url).path, route.request.method
+        if path.endswith("/aionshome/updates/"+group):
+            return route.fulfill(json={"messages":[],"recent_only":False})
+        if "/aionshome/sync/" in path:
+            if method=="POST":
+                assert route.request.post_data_json == {"token":"compare-1","action":"pull"}
+                changed.append(True)
+                return route.fulfill(json={"ok":True})
+            return route.fulfill(json={"items":[] if changed else [
+                {"title":"食材样本","token":"compare-1","state":"conflict",
+                 "native":{"name":"牛奶","amount":"半","unit":"瓶","storage":"fridge"},
+                 "local":{"name":"牛奶","amount":"2","unit":"瓶","storage":"fridge"}}],
+                 "matched":len(changed),"skipped":0})
         if path.endswith("/aionshome"):
             return route.fulfill(json={"installed":True,"groups":{"生活":{"/family-dynamics":"家庭动态"}}})
         if path.endswith("/aionshome/live/family"):
@@ -254,6 +267,10 @@ def check(browser, server, width):
     page.evaluate("window.EmoiUiMode.openApp('chat')")
     page.locator(f'.ep-message-thread[data-entry="{group}"]').click()
     page.locator(".ep-im-peer").click()
+    page.get_by_role("button",name="同步原版群聊",exact=True).click()
+    expect(page.get_by_text("已是最新，没有新增原话。")).to_be_visible()
+    page.locator("dialog[open]").get_by_role("button",name="关闭",exact=True).click()
+    page.locator(".ep-im-peer").click()
     page.get_by_role("button",name="亲密玩法",exact=True).click()
     dialog=page.get_by_role("dialog",name="亲密玩法")
     dialog.get_by_role("button",name="开启玩法").click()
@@ -280,6 +297,20 @@ def check(browser, server, width):
     expect(page.get_by_text("图文动态",exact=True)).to_be_visible()
     assert page.get_by_role("img",name="动态图片",exact=False).count()==2
 
+    page.evaluate("window.EmoiUiMode.openApp('ingredient')")
+    page.get_by_role("button",name="双向同步",exact=True).click()
+    sync=page.locator("dialog.ep-aions-sync")
+    expect(sync.get_by_text("两边不同")).to_be_visible()
+    expect(sync.get_by_text("牛奶 · 半瓶 · 冷藏",exact=True)).to_be_visible()
+    sync.get_by_label("筛选同步记录").fill("不存在")
+    expect(sync.get_by_text("没有匹配的记录")).to_be_visible()
+    sync.get_by_label("筛选同步记录").fill("")
+    assert sync.evaluate("node=>node.scrollWidth<=node.clientWidth+1")
+    sync.get_by_role("button",name="采用原版").click()
+    expect(sync.get_by_text("已保存到 Émoi")).to_be_visible()
+    expect(sync.get_by_text("没有待处理的记录")).to_be_visible()
+    sync.get_by_role("button",name="完成",exact=True).click()
+    assert changed == [True]
     page.evaluate("window.EmoiUiMode.openApp('routine', {day:'2027-01-04'})")
     page.get_by_role("button",name="设置每周提醒").click()
     page.get_by_label("提醒发到").select_option(label="甲")
@@ -380,12 +411,12 @@ def check_offline_assets(browser, server):
     page.goto(f"http://127.0.0.1:{server.server_port}/")
     page.wait_for_function("Boolean(navigator.serviceWorker.controller)", timeout=15000)
     cached = page.evaluate("""async () => {
-        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v103-'));
+        const cache = (await caches.keys()).find(name => name.startsWith('emoi-v104-'));
         const assets = await (await caches.open(cache)).keys();
         return assets.map(request => new URL(request.url).pathname + new URL(request.url).search);
     }""")
     assert {'/aionshome/toy-sosexy.html?v=98','/aionshome/emoi-bridge.js?v=98','/emoi-whisper-device.js?v=98'} <= set(cached)
-    assert {'/emoi-phone.js?v=103','/aionshome/catalog.js?v=103','/emoi-imessage.js?v=100','/emoi-usage.js?v=99'} <= set(cached), cached
+    assert {'/emoi-phone.js?v=104','/emoi-group-memory.js?v=104','/aionshome/catalog.js?v=103','/emoi-imessage.css?v=104','/emoi-aionshome.js?v=104','/emoi-imessage.js?v=104','/emoi-usage.js?v=99'} <= set(cached), cached
     assert {"/emoi-qq.js?v=95", "/emoi-capabilities.js?v=95", "/emoi-home-activities.js?v=95", "/emoi-family.js?v=98"} <= set(cached), cached
     assert {"/emoi-worldbooks.js?v=96.1", "/emoi-health.js?v=96", "/emoi-funds.js?v=96", "/emoi-research.js?v=96", "/emoi-home-features.js?v=96"} <= set(cached), cached
     workspace.set_offline(True)

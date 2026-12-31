@@ -495,3 +495,25 @@ dialog.ep-native .ep-native-list section button{display:flex;align-items:center;
 dialog.ep-native .ep-native-list img,.ep-aions-panel img,.ep-list-avatar img[width="28"]{width:28px;height:28px;flex:none;object-fit:contain;border-radius:7px}
 #emoiPhoneView .ep-app-section[hidden]{display:none!important}
 #emoiPhoneView .ep-original-apps>summary{padding:15px 6px;cursor:pointer;font-size:15px;font-weight:500}
+.ep-aions-panel .ep-sync-open,dialog.ep-native .ep-sync-open{border:0;background:#e3f0ff;color:#17558a;font-size:14px;border-radius:12px;min-height:40px;padding:8px 12px}
+dialog.ep-native .ep-sync-open{margin:6px}
+dialog.ep-aions-sync{box-sizing:border-box;width:min(570px,100vw);height:min(780px,96dvh);max-width:none;max-height:100dvh;padding:16px 18px;border:0;border-radius:22px;color:#1a3349;background:#f4f7fb;font:14px/1.55 system-ui;margin:auto}
+dialog.ep-aions-sync[open]{display:flex;flex-direction:column;gap:10px}
+dialog.ep-aions-sync::backdrop{background:#102c4870}
+dialog.ep-aions-sync :is(header,footer,.ep-sync-tabs,article>div){display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+dialog.ep-aions-sync header strong{font-size:19px}
+dialog.ep-aions-sync :is(button,input){box-sizing:border-box;font:inherit;color:#1c5688;background:white;border:0;min-height:41px;border-radius:12px;padding:8px 12px}
+dialog.ep-aions-sync input{font-size:16px;flex:none;width:100%;color:inherit}
+dialog.ep-aions-sync button{cursor:pointer;flex:none}
+dialog.ep-aions-sync button:disabled{opacity:.5}
+dialog.ep-aions-sync .ep-sync-tabs button{padding:7px 3px;flex:1}
+dialog.ep-aions-sync button[aria-pressed=true],dialog.ep-aions-sync article button{background:#235e92;color:white}
+dialog.ep-aions-sync p,dialog.ep-aions-sync small{margin:0;color:#506981;font-size:13px}
+dialog.ep-aions-sync small{white-space:nowrap}
+dialog.ep-aions-sync section{overflow:auto;overscroll-behavior:contain;flex:1;min-height:0}
+dialog.ep-aions-sync article{padding:14px;border-radius:15px;background:white;overflow-wrap:anywhere;margin:0 0 10px}
+dialog.ep-aions-sync article>div:last-child{justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
+dialog.ep-aions-sync summary{padding:9px 0;cursor:pointer;border-bottom:1px solid #dce6ee}
+dialog.ep-aions-sync details p{white-space:pre-wrap;padding:7px;border-radius:8px;background:#f1f6fb;max-height:180px;overflow:auto;color:#243f57;font-size:14px}
+dialog.ep-aions-sync footer span{font-size:13px}
+@media(max-width:580px){dialog.ep-aions-sync{height:100dvh;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}}

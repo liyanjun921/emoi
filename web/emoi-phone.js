@@ -1017,7 +1017,7 @@ function openMessages(){
  list.append(native,legacy);root.append(top,list,messageNavigation('messages'));
 }
 
-async function importAionsGroup(){
+async function importAionsGroup(previous=null){
  await syncRemote({render:false});
  window.EmoiGroupMemory?.openImport(create,contacts,conversation=>{
   const record={id:conversation.id,name:conversation.title,members:conversation.members,profile:conversation.profile,remote:true};
@@ -1025,7 +1025,7 @@ async function importAionsGroup(){
   if(existing)Object.assign(existing,record);else groups.push(record);
   if(conversation.latest)remote.latest.set(record.id,conversation.latest);
   save(GROUPS_KEY,groups);openGroupConversation(record.id);
- });
+ },previous);
 }
 function openMessageRecipients(){
  const dialog=create('dialog','ep-edit-dialog ep-message-recipients');
@@ -1112,7 +1112,7 @@ function openGroupConversation(id,focusMessage='',pendingAttachment=null){
  const g=groups.find(x=>x.id===id);if(!g){openMessages();return}
  rememberThread('group',id);setScreen('imessage');const root=view();
  const members=(g.members||[]).map(id=>contacts.find(x=>x.id===id)).filter(Boolean);
- window.EmoiMessageApp?.open(root,{kind:'group',item:g,members,conversationId:g.remote?g.id:'',goBack:openMessages,manage:()=>openGroupDetail(id),jump:target=>openGroupConversation(id,target),focusMessage,pendingAttachment,nav:messageNavigation('messages'),openRail:()=>openArtRail(g),changeMode:toggleMode});
+ window.EmoiMessageApp?.open(root,{kind:'group',item:g,members,conversationId:g.remote?g.id:'',goBack:openMessages,manage:()=>openGroupDetail(id),syncOriginal:()=>importAionsGroup(g),jump:target=>openGroupConversation(id,target),focusMessage,pendingAttachment,nav:messageNavigation('messages'),openRail:()=>openArtRail(g),changeMode:toggleMode});
 }
 function openContactDetail(id){
  const person=contacts.find(x=>x.id===id);if(!person){openContacts();return;}
@@ -1232,6 +1232,9 @@ function openGroupDetail(id){
  body.append(create('p','ep-subtitle',names.length?'成员：'+names.join('、'):'尚未添加成员'));
 
  const edit=create('button','ep-action-primary','编辑群聊');edit.onclick=()=>openGroupEditor(g.id);body.append(edit);
+ if(g.profile?.aions_archive_digest){
+  const sync=create('button','ep-action-primary','同步原版群聊');sync.type='button';sync.onclick=()=>void importAionsGroup(g);body.append(sync);
+ }
  const configurations=create('details','ep-space-card ep-group-history');
  const bindings=[];
  configurations.append(create('summary','','成员模型、音色和记忆'));

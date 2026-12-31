@@ -262,7 +262,7 @@ function periodSchedule(make,card,url){
  sync();
  return ()=>request();
 }
-function openImport(make,people,onImport){
+function openImport(make,people,onImport,previous=null){
  const dialog=make('dialog','ep-edit-dialog');
  const form=make('form','ep-space-form');
  const title=make('header');title.append(make('strong','','导入 AionsHome 群聊'));
@@ -279,6 +279,12 @@ function openImport(make,people,onImport){
  const apply=submit(make,'确认导入');apply.disabled=true;
  const status=createStatus(make);
  form.prepend(title,info);form.append(settings,apply,status);dialog.append(form);document.body.append(dialog);
+ if(previous){
+  title.querySelector('strong').textContent='同步「'+previous.name+'」';
+  info.textContent='只补入原版普通群的新消息，沿用已绑定的联系人。不会发言，也不会把本群消息传回原版。';
+  file.required=false;file.parentNode.hidden=true;online.hidden=true;preview.textContent='重新检查';
+  apply.textContent='确认补入';
+ }
  let archive,selectors=[],ticket=0;
  function reset(){++ticket;archive=null;settings.hidden=true;apply.disabled=true;status.textContent=''}
  file.onchange=()=>{reset();file.required=true;picker.value=''};
@@ -301,14 +307,17 @@ function openImport(make,people,onImport){
  }
  preview.onclick=()=>inspect(picker.value);
  async function inspect(room){
-  const picked=file.files[0];if(!room&&!picked){status.textContent='请先选择 JSON 文件。';return}
+  const picked=file.files[0];if(!previous&&!room&&!picked){status.textContent='请先选择 JSON 文件。';return}
   if(picked?.size>8*1024*1024-4096){status.textContent='请选择小于 8 MiB 的导出文件。';return}
   const turn=++ticket;picker.disabled=online.disabled=preview.disabled=apply.disabled=true;file.disabled=true;settings.hidden=true;
   try{
    status.textContent='正在检查原话…';
-   const data=room?await relay().request('/emoi/aionshome/groups/'+encodeURIComponent(room),{cache:'no-store',timeout:40000}):JSON.parse(await picked.text());
+   const data=previous?await relay().request('/emoi/aionshome/updates/'+encodeURIComponent(previous.id),{cache:'no-store',timeout:40000}):
+    room?await relay().request('/emoi/aionshome/groups/'+encodeURIComponent(room),{cache:'no-store',timeout:40000}):JSON.parse(await picked.text());
    if(turn!==ticket||!dialog.open)return;
+   if(previous&&!data.messages.length){status.textContent=data.recent_only?'近期没有新增原话。':'已是最新，没有新增原话。';return}
    const check=await post({preview:true,archive:data});
+   if(previous&&(!check.existing||check.source_room!==data.room.id))throw Error('原版群来源已变化，请重新核对。');
    if(turn!==ticket||!dialog.open)return;
    archive=data;const originalTitle=typeof data.room?.title==='string'?data.room.title:'';
    name.disabled=!!check.existing;
@@ -323,7 +332,7 @@ function openImport(make,people,onImport){
     if(legacy&&!check.roles.includes(role))select.required=false;
     return [role,select];
    });
-   status.textContent=[check.new+' 条待导入',check.duplicates?check.duplicates+' 条已存在':'',
+   status.textContent=[data.recent_only?'仅检查近期新增，较早缺口请分批导入':'',check.new+' 条待导入',check.duplicates?check.duplicates+' 条已存在':'',
     shortDate(check.first)+' 至 '+shortDate(check.last),check.existing?'补入「'+check.existing.title+'」':'',
     legacy?'请沿用首次导入时的角色对应关系':'',check.skipped?check.skipped+' 条跳过':'',
     check.media_available?check.media_available+' 份已打包附件':'',
@@ -344,6 +353,7 @@ function openImport(make,people,onImport){
  };
  dialog.addEventListener('cancel',event=>{if(close.disabled)event.preventDefault()});
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+ if(previous)void inspect('');
 }
 window.EmoiGroupMemory={review,autoDigest,periodReview,openImport};
 })();

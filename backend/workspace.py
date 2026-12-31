@@ -23,13 +23,14 @@ from fastapi import HTTPException, Request, Response
 
 try:
     from . import emoi_capabilities, emoi_home_events, emoi_worldbooks, home_funds, home_health, home_research
-    from . import emoi_aions_live, emoi_aionshome, emoi_epub, emoi_reality, home_catalog, home_creative_media, home_features, home_guest, home_kitchen, home_play, home_scenarios, home_story, home_trips, home_wallet
+    from . import emoi_aions_sync, emoi_aions_live, emoi_aionshome, emoi_epub, emoi_reality, home_catalog, home_creative_media, home_features, home_guest, home_kitchen, home_play, home_scenarios, home_story, home_trips, home_wallet
     from . import home_album, home_composition, home_family, home_media_library, home_reading, home_schedule, home_trip_memories
 except ImportError:
     import emoi_capabilities
     import emoi_home_events
     import emoi_worldbooks
     import emoi_aionshome
+    import emoi_aions_sync
     import emoi_aions_live
     import emoi_epub
     import emoi_reality
@@ -80,6 +81,7 @@ def init(path):
         );
         CREATE INDEX IF NOT EXISTS emoi_workspace_scope ON emoi_workspace(kind,scope,deleted);
         """)
+        emoi_aions_sync.init(c)
         emoi_reality.init(c)
         home_guest.init(c)
         home_funds.init(c)
@@ -520,7 +522,8 @@ def register(app, relay):
         except (OSError, ValueError, AttributeError):
             return ""
 
-    emoi_aions_live.register(app, relay, aions_origin)
+    native_connect = emoi_aions_live.register(app, relay, aions_origin)
+    emoi_aions_sync.register(app, native_connect, db, validate, save, publish)
 
     @app.get("/emoi/aionshome")
     def aions_home(request: Request):
@@ -650,11 +653,15 @@ def register(app, relay):
                 meta["done"] = row.get("done") is True
             record = validate({"kind": kind, "scope": "private" if kind == "memo" else "shared",
                               "title": row.get("title"), "content": row.get("content"), "data": meta})
-            fingerprint = hashlib.sha256(f"AionsHome:{kind}:{source_id}".encode()).hexdigest()[:40]
-            prepared.append(("aions-" + fingerprint, record))
+            prepared.append((source_id, record))
         stamp, counts = now(), Counter()
         with db() as c:
-            for ident, row in prepared:
+            c.execute("BEGIN IMMEDIATE")
+            for source_id, row in prepared:
+                if c.execute("SELECT 1 FROM emoi_aions_pairs WHERE kind=? AND native_id=?",
+                             (row["kind"], source_id)).fetchone():
+                    continue
+                ident = emoi_aions_sync.local_key(row["kind"], source_id)
                 change = c.execute("""
                     INSERT OR IGNORE INTO emoi_workspace VALUES(?,?,?,?,?,?,'user',?,?,1,0)
                 """, (ident, row["kind"], row["scope"], row["title"], row["content"],

@@ -2,6 +2,9 @@
 import base64
 import json
 import mimetypes
+import sqlite3
+from contextlib import closing
+from uuid import uuid5, NAMESPACE_URL
 import time
 import math
 import re
@@ -142,16 +145,38 @@ async def pack_media(client, pending, available):
             row["emoi_media_partial"] = True
 
 
-async def transcript(client, ident):
-    room = next((r for r in await rooms(client) if r["id"] == ident), None)
+def conversation_id(ident):
+    return str(uuid5(NAMESPACE_URL, "emoi:aionshome:group:" + ident))
+
+
+def imported(path, conversation):
+    with closing(sqlite3.connect(path)) as db:
+        row = db.execute("""SELECT profile FROM emoi_v2_conversations
+                         WHERE id=? AND kind='group' AND archived=0""", (conversation,)).fetchone()
+        if not row or not json.loads(row[0]).get("aions_archive_digest"):
+            raise HTTPException(404, "只能同步从原版导入的群聊")
+        ids = {r[0][len("aionshome:"):] for r in db.execute("""
+            SELECT nonce FROM emoi_v2_messages WHERE conversation_id=?
+            AND delivery='historical' AND nonce GLOB 'aionshome:*'""", (conversation,))}
+        if not ids:
+            raise HTTPException(409, "没有原版消息可作参照，请重新选群核对")
+        return ids
+
+
+async def transcript(client, ident, known=None):
+    room = next((r for r in await rooms(client)
+                 if (r["id"] if known is None else conversation_id(r["id"])) == ident), None)
     if not room:
         raise HTTPException(404, "未找到可导入的普通群聊")
+    ident = room["id"]
     if room["count"] == 0:
         raise HTTPException(422, "这个群还没有消息")
-    if room["count"] is None or room["count"] > 3000:
+    if room["count"] is None or (known is None and room["count"] > 3000):
         raise HTTPException(413, "请将原话分成每份最多 3000 条的 JSON 导入")
     remaining, before, messages = LIMIT - 8192, "", []
-    pending = []
+    pending, anchor = [], False
+    # For long rooms, only advance past an overlapping run of historical IDs.
+    incremental = known is not None and room["count"] > 3000
     for _ in range(6):
         data, size = await fetch(client, f"chatroom/rooms/{ident}/messages?limit=500{before}", remaining)
         remaining -= size
@@ -164,6 +189,9 @@ async def transcript(client, ident):
                 raise HTTPException(502, "群聊来源或时间不一致，已停止导入")
             if r.get("sender") not in ("aion", "connor", "user"):
                 continue
+            if known is not None and r.get("id") in known:
+                anchor = True
+                continue
             item = {k: r.get(k) for k in ("id", "room_id", "created_at", "sender", "content")}
             if r.get("attachments"):
                 item["attachments"] = [{}]
@@ -171,15 +199,22 @@ async def transcript(client, ident):
             batch.append(item)
         messages[:0] = batch
         room["count"] -= len(page)
+        if incremental and anchor:
+            break
         if len(page) < 500 or room["count"] <= 0:
             break
+        if incremental and page[0]["created_at"] == page[1]["created_at"]:
+            raise HTTPException(409, "原版分页时间重叠，请用分批导入核对")
         before = "&before=" + str(page[0]["created_at"])
     # Upstream pages exclusively by timestamp. Never silently lose rows tied
     # across page boundaries, or import a moving snapshot as a complete room.
-    if room.pop("count") != 0:
+    unseen = room.pop("count")
+    if known is not None and not anchor:
+        raise HTTPException(409, "最近 3000 条未找到同一群的历史消息，请用分批导入核对")
+    if not incremental and unseen != 0:
         raise HTTPException(409, "原版消息数有变化，请重试或分批导入文件")
     await pack_media(client, pending, remaining)
-    return {"room": room, "messages": messages}
+    return {"room": room, "messages": messages, "recent_only": incremental}
 
 
 def register(app, relay, origin):
@@ -192,7 +227,7 @@ def register(app, relay, origin):
         token = native.signed(native.key_from_relay(relay["SECRET"]), "session", audience, 30)
         return httpx.AsyncClient(base_url="http://emoi-aions-native:8080", trust_env=False,
                                  follow_redirects=False, timeout=12,
-                                 headers={"Host": audience.removeprefix("https://"),
+                                 headers={"Host": audience.removeprefix("https://"), "Origin": audience,
                                           "Cookie": "__Host-EmoiAions=" + token})
 
     @app.get("/emoi/aionshome/live/{source}")
@@ -213,3 +248,11 @@ def register(app, relay, origin):
     async def group_archive(ident: str, request: Request, response: Response):
         async with connect(request, response) as client:
             return await transcript(client, ident)
+
+    @app.get("/emoi/aionshome/updates/{conversation}")
+    async def added_messages(conversation: str, request: Request, response: Response):
+        async with connect(request, response) as client:
+            known = imported(relay["DB_PATH"], conversation)
+            return await transcript(client, conversation, known)
+
+    return connect

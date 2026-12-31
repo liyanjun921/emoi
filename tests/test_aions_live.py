@@ -1,4 +1,6 @@
 import json
+import sqlite3
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,7 +18,10 @@ class LiveTests(unittest.TestCase):
             if req.headers.get("Authorization") != "Bearer owner":
                 raise HTTPException(401)
         app = FastAPI()
-        live.register(app, {"SECRET": "mock", "check_auth": auth}, lambda: "https://native.invalid")
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.db = temp.name + "/groups.db"
+        live.register(app, {"DB_PATH": self.db, "SECRET": "mock", "check_auth": auth}, lambda: "https://native.invalid")
         self.client = TestClient(app)
         self.paths = []
         self.room = {"id": "r", "title": "group", "message_count": 1, "type": "group", "persona": "private"}
@@ -53,7 +58,7 @@ class LiveTests(unittest.TestCase):
         return self.client.get("/emoi/aionshome/" + path, headers={"Authorization": "Bearer owner"})
 
     def test_owner_only(self):
-        for path in ["live/family", "groups", "groups/r"]:
+        for path in ["live/family", "groups", "groups/r", "updates/r"]:
             self.assertEqual(self.client.get("/emoi/aionshome/" + path).status_code, 401)
         self.assertEqual(self.get("live/settings").status_code, 404)
         self.assertFalse(self.paths)
@@ -81,6 +86,26 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(self.get("groups/r").status_code, 409)
         self.messages[0]["room_id"] = "dm"
         self.assertEqual(self.get("groups/r").status_code, 502)
+
+    def test_group_incremental(self):
+        cid = live.conversation_id("r")
+        with sqlite3.connect(self.db) as db:
+            db.execute("CREATE TABLE emoi_v2_conversations(id,kind,archived,profile)")
+            db.execute("CREATE TABLE emoi_v2_messages(conversation_id,delivery,nonce)")
+            db.execute("INSERT INTO emoi_v2_conversations VALUES(?, 'group', 0, ?)",
+                       (cid, json.dumps({"aions_archive_digest": "fixture"})))
+            db.execute("INSERT INTO emoi_v2_messages VALUES(?,'historical','aionshome:m')", (cid,))
+        self.assertEqual(self.get("updates/other").status_code, 404)
+        self.assertFalse(self.paths)
+        self.assertEqual(self.get("updates/" + cid).json()["messages"], [])
+        self.assertFalse(any("uploads" in path for path in self.paths))
+        self.room["message_count"] = 3200
+        self.messages.append({**self.messages[0], "id": "new", "sender": "user", "content": "fresh"})
+        result = self.get("updates/" + cid).json()
+        self.assertTrue(result["recent_only"])
+        self.assertEqual([row["id"] for row in result["messages"]], ["new"])
+        self.messages.pop(0)
+        self.assertEqual(self.get("updates/" + cid).status_code, 409)
 
     def test_catalog_matches_runtime(self):
         path = Path(__file__).resolve().parents[1] / "web/aionshome/catalog.js"

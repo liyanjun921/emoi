@@ -1297,7 +1297,7 @@ function messageBubble(msg,members,showName,registerURL,joinCall,answerCard){
  if(msg.receipt&&window.EmoiUsage)row.append(window.EmoiUsage.receipt(msg.receipt));
  return row;
 }
-function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,jump,draft='',storyId='',focusMessage='',pendingAttachment=null,nav,openRail,changeMode}){
+function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,syncOriginal,jump,draft='',storyId='',focusMessage='',pendingAttachment=null,nav,openRail,changeMode}){
  const ident=item.id;
  const key=kind+':'+ident;
  const endpoint=conversationId?'/emoi/v2/conversations/'+encodeURIComponent(conversationId)+'/messages':'';
@@ -1328,6 +1328,10 @@ function open(root,{kind='contact',item,conversationId,goBack,members=[],manage,
    window.EmoiChatTools?.search(row=>jump?.(row.id),{conversationId});
   },'ep-home-control');
   search.textContent='搜索本会话';options.append(search);
+ }
+ if(kind==='group'&&item.profile?.aions_archive_digest&&syncOriginal){
+  const sync=button('同步原版群聊','info',()=>{options.close();syncOriginal()},'ep-home-control');
+  sync.textContent='同步原版群聊';options.append(sync);
  }
  const wallpaper=button('更换聊天背景','photo',()=>{
   options.close();
